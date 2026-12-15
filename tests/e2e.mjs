@@ -205,6 +205,38 @@ section('9. Phones (390px)')
   check('preview fits the phone width', await pg.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 2))
 }
 
+// ---------------------------------------------------------------------------------------------
+section('10. Tables: resize columns and rows')
+{
+  const pg = await open()
+  await openPaper(pg, 'الدرجة الخامسة'); await tab(pg, 'Edit')
+  await pg.locator('button', { hasText: 'Table' }).first().click(); await pg.waitForTimeout(500)
+  const handle = pg.locator('.table-col-handle').first()
+  check('a drag line between every two columns (2)', await pg.locator('.table-col-handle').count() === 2)
+  // Lisan table: column 1 is on the right, so dragging its line to the left makes it wider.
+  const cols = () => pg.locator('colgroup col').evaluateAll((cs) => cs.map((c) => parseFloat(c.style.width)))
+  const before = await cols()
+  const box = await handle.boundingBox()
+  await pg.mouse.move(box.x + box.width / 2, box.y + 20); await pg.mouse.down()
+  await pg.mouse.move(box.x + box.width / 2 - 80, box.y + 20, { steps: 6 }); await pg.mouse.up(); await pg.waitForTimeout(300)
+  const after = await cols()
+  check('dragging the line makes column 1 wider and column 2 narrower', after[0] > before[0] + 3 && after[1] < before[1] - 3 && Math.abs(after[2] - before[2]) < 0.2, JSON.stringify([before, after]))
+  const row = pg.locator('.table-row-handle').nth(3) // under row 2
+  const rb = await row.boundingBox()
+  await pg.mouse.move(rb.x + 30, rb.y + rb.height / 2); await pg.mouse.down()
+  await pg.mouse.move(rb.x + 30, rb.y + rb.height / 2 + 120, { steps: 6 }); await pg.mouse.up(); await pg.waitForTimeout(300)
+  await pg.getByRole('button', { name: 'Cell sizes' }).click()
+  const rowBoxes = pg.locator('label:has-text("Row 2") input[type=number]')
+  check('dragging the line under row 2 makes it taller (Cell sizes shows it)', parseFloat(await rowBoxes.inputValue()) >= 3, await rowBoxes.inputValue())
+  await pg.getByRole('button', { name: 'Undo' }).first().click(); await pg.waitForTimeout(300)
+  check('one Undo takes back the whole row drag', parseFloat(await rowBoxes.inputValue()) === 0, await rowBoxes.inputValue())
+  await tab(pg, 'Preview'); await settle(pg)
+  const grid = await pg.evaluate(() => { const g = [...document.querySelectorAll('.paper-pages .a4-sheet .grid')].find((e) => e.innerText.includes('المفرد')); return g && [...g.children].map((c) => Math.round(c.getBoundingClientRect().width)) })
+  check('the paper uses the new column widths', grid && grid[0] > grid[1] * 1.2, JSON.stringify(grid))
+  check('nothing runs past the bottom of a page', await noOverflow(pg))
+  check('no JS errors', pg.errors.length === 0, pg.errors.join('; '))
+}
+
 await browser.close()
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) { console.log('FAILED:\n - ' + failures.join('\n - ')); process.exit(1) }

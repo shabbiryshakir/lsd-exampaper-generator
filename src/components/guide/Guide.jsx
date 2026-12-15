@@ -45,7 +45,7 @@ const TYPE_USE = {
   whoSaid: 'A quotation: who said it, and to whom.',
   wordList: 'Meanings, opposites or plurals in 1–4 columns.',
   textBlock: 'A passage, poem or any text, followed by answer lines if you like.',
-  table: 'Any grid you design. Leave cells empty for students to fill.',
+  table: 'Any grid you design. Leave cells empty for students to fill; drag the lines to size each row and column.',
   image: 'A diagram, map or photo from your phone, with a caption and answer lines.',
 };
 
@@ -96,7 +96,7 @@ const SECTIONS = [
     ),
   },
   {
-    id: 'types', icon: 'ListChecks', title: 'Question types — which to use', keywords: 'written fill blanks match mcq true false who said word list passage table picture image',
+    id: 'types', icon: 'ListChecks', title: 'Question types — which to use', keywords: 'written fill blanks match mcq true false who said word list passage table picture image row column width height size resize',
     render: () => (
       <>
         <P>Tap <b>Add question</b> and choose from {QUESTION_TYPES.length} types. You can mix them freely in one paper.</P>
@@ -110,6 +110,7 @@ const SECTIONS = [
         </div>
         <Tip><b>More options</b> inside a question lets you start it on a new page, hide its number, or hide its marks.</Tip>
         <Tip><b>Marks for each part:</b> every sub-question (الف) ب) ج)), ayah, sentence, multiple-choice question or statement has its own <b>Marks</b> box. When you use them, the question’s marks add up by themselves and the subject and paper totals follow.</Tip>
+        <Tip><b>Table sizes:</b> drag the line between two columns to make one wider, or the line under a row to give students more room to write. <b>Cell sizes</b> lets you type exact widths (%) and heights (lines), and <b>Make all even again</b> undoes them.</Tip>
         <Tip><b>Blanks:</b> type <b>*</b> for a blank and <b>**</b> for a wider one (two words). If a sentence has several blanks, write their answers separated by <b>/</b>, for example <b>الذي / لم</b>.</Tip>
         <Tip><b>No Arabic keyboard?</b> Type in English letters in any Lisan box — each word turns into LSD script when you press space. See <b>Type in English → LSD script</b> in this Guide.</Tip>
         <Tip>Made a question you will use again? Open it and tap <b>Template</b>. Your templates appear under <b>Add question → Templates</b>.</Tip>

@@ -4,6 +4,18 @@
 // Teachers see a dot on the menu until they open it. `guide` is the Guide section a highlight links to.
 export const WHATS_NEW = [
   {
+    version: '1.5',
+    date: 'December 2026',
+    title: 'Tables sized to fit',
+    intro: 'Make each table cell the right size for its question and answer.',
+    highlights: [
+      { icon: 'Table', title: 'Resize rows and columns', text: 'In a Table question, drag the line between two columns to make one wider, or the line under a row to give students more room to write. Cell sizes lets you type exact sizes. The paper and the PDF use the same sizes.', guide: 'types' },
+    ],
+    items: [
+      'Tables: drag the lines between cells to resize columns and rows, or type exact sizes in Cell sizes',
+    ],
+  },
+  {
     version: '1.4',
     date: 'November 2026',
     title: 'Easier Lisan typing, parts of ayat',
