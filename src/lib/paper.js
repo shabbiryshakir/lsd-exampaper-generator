@@ -162,6 +162,55 @@ export const QUESTION_TYPES = [
   { type: 'image', icon: 'Image', label: 'Picture', hint: 'Diagram, map or picture from your phone' },
 ];
 
+// ---------------------------------------------------------------------------
+// Table sizes (set by dragging the lines between cells, or typed in "Cell sizes").
+//   colWidths  — one width per column, in % of the table width (missing = all columns even)
+//   rowHeights — one height per row, in lines (1 line = the normal cell height; 0 or missing = fits its text)
+// Both are optional, so tables saved before sizes existed print exactly as before.
+// ---------------------------------------------------------------------------
+export const TABLE_MIN_COL = 5;     // the narrowest a column can be (%)
+export const TABLE_MAX_ROW = 15;    // the tallest a row can be (lines)
+export const TABLE_LINE_EM = 2.2;   // height of one line on the paper, in em (the normal cell height)
+const round1 = (n) => Math.round(n * 10) / 10;
+export const tableColCount = (q) => Math.max(1, ...(Array.isArray(q?.rows) ? q.rows : []).map(r => (Array.isArray(r) ? r.length : 1)));
+// Widths that always add up to 100, one per column. Broken or missing values are filled with the average.
+export const tableColWidths = (q, cols = tableColCount(q)) => {
+  const raw = Array.isArray(q?.colWidths) ? q.colWidths : [];
+  const w = Array.from({ length: cols }, (_, i) => { const n = parseFloat(raw[i]); return Number.isFinite(n) && n > 0 ? n : null; });
+  const known = w.filter(x => x != null);
+  if (!known.length) return Array(cols).fill(100 / cols);
+  const avg = known.reduce((a, b) => a + b, 0) / known.length;
+  const filled = w.map(x => x ?? avg);
+  const sum = filled.reduce((a, b) => a + b, 0);
+  return filled.map(x => (x * 100) / sum);
+};
+export const tableRowHeights = (q, rows = (Array.isArray(q?.rows) ? q.rows.length : 0)) => {
+  const raw = Array.isArray(q?.rowHeights) ? q.rowHeights : [];
+  return Array.from({ length: rows }, (_, i) => { const n = parseFloat(raw[i]); return Number.isFinite(n) && n > 0 ? Math.min(TABLE_MAX_ROW, n) : 0; });
+};
+// Moves the line between column i and column i+1 by `delta` % (positive = column i gets wider).
+// Only those two columns change, and neither gets narrower than TABLE_MIN_COL.
+export const moveColumnLine = (widths, i, delta) => {
+  if (i < 0 || i >= widths.length - 1) return widths;
+  const pair = widths[i] + widths[i + 1];
+  const a = Math.min(pair - TABLE_MIN_COL, Math.max(TABLE_MIN_COL, widths[i] + delta));
+  return widths.map((w, j) => (j === i ? round1(a) : j === i + 1 ? round1(pair - a) : round1(w)));
+};
+// Sets one column to `value` % and shares the rest between the other columns in their current proportions.
+export const setColumnWidth = (widths, i, value) => {
+  const n = widths.length;
+  if (n < 2) return [100];
+  const v = Math.min(100 - TABLE_MIN_COL * (n - 1), Math.max(TABLE_MIN_COL, parseFloat(value) || 0));
+  const others = widths.reduce((s, w, j) => (j === i ? s : s + w), 0) || 1;
+  let out = widths.map((w, j) => (j === i ? v : Math.max(TABLE_MIN_COL, (w * (100 - v)) / others)));
+  const sum = out.reduce((a, b) => a + b, 0);
+  out = out.map((w, j) => (j === i ? w : (w * (100 - v)) / (sum - v)));
+  return out.map(round1);
+};
+// Row height from a drag or a box: steps of half a line. Anything under 1½ lines is the normal height
+// (0 = fits its text), so a row is either normal or clearly taller.
+export const clampRowHeight = (lines) => { const n = Math.round((parseFloat(lines) || 0) * 2) / 2; return n < 1.5 ? 0 : Math.min(TABLE_MAX_ROW, n); };
+
 // Numbering skips questions marked "no number", so س١ س٢ stay continuous.
 export const questionNumbers = (questions) => {
   let n = 0;

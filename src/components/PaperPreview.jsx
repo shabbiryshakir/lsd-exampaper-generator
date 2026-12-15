@@ -1,7 +1,7 @@
 import { useLayoutEffect, useEffect, useRef, useState, forwardRef } from 'react'
 import { rich, richPieces } from './QuranText'
 import { useQuran, blankedWords, hasQuranBlanks } from '../lib/quran'
-import { subjectTotal, grandTotal, subLabel, questionLabel, parseMarks, questionMarks, splitBlankText, answerParts, ANSWER_SEP, questionNumbers, langOf, optionLetter, hasAnswers, expectsAnswer } from '../lib/paper'
+import { subjectTotal, grandTotal, subLabel, questionLabel, parseMarks, questionMarks, splitBlankText, answerParts, ANSWER_SEP, questionNumbers, langOf, optionLetter, hasAnswers, expectsAnswer, tableColCount, tableColWidths, tableRowHeights, TABLE_LINE_EM } from '../lib/paper'
 
 // Small safety margin (px) left empty at the bottom of each page.
 const PAGE_SAFETY = 4;
@@ -264,16 +264,20 @@ export function buildBlocks(subjects, layout) {
 
       else if (q.type === 'table') {
         const rows = q.rows || [];
-        const cols = Math.max(1, ...rows.map(r => r.length));
+        const cols = tableColCount(q);
+        // Column widths and row heights the teacher set (even columns and rows that fit their text if none).
+        const template = tableColWidths(q, cols).map(w => `minmax(0, ${w.toFixed(2)}fr)`).join(' ');
+        const heights = tableRowHeights(q, rows.length);
         rows.forEach((row, r) => {
           const head = q.headerRow && r === 0;
+          const tall = heights[r] > 0 ? { minHeight: `${heights[r] * TABLE_LINE_EM}em` } : undefined;
           out.push({
             key: `${k}-r${r}`, subject, keepWithNext: head && rows.length > 1,
             node: (
               <div className="px-2">
-                <div className={`grid border-x border-b border-black ${r === 0 ? 'border-t' : ''} ${head ? 'bg-gray-100 font-bold' : ''}`} style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
+                <div className={`grid border-x border-b border-black ${r === 0 ? 'border-t' : ''} ${head ? 'bg-gray-100 font-bold' : ''}`} style={{ gridTemplateColumns: template }}>
                   {Array.from({ length: cols }, (_, c) => (
-                    <div key={c} className={`px-2 py-1 min-h-[2.2em] whitespace-pre-wrap text-center ${c < cols - 1 ? 'border-e border-black' : ''}`}>{R(row[c] || '')}</div>
+                    <div key={c} style={tall} className={`px-2 py-1 min-h-[2.2em] whitespace-pre-wrap break-words text-center ${c < cols - 1 ? 'border-e border-black' : ''}`}>{R(row[c] || '')}</div>
                   ))}
                 </div>
                 {r === rows.length - 1 && <div className="h-3" />}

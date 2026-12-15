@@ -1,5 +1,5 @@
 import { useState, useRef, useLayoutEffect, createContext, useContext } from 'react'
-import { uid, subLabel, langOf, itemsMarks } from '../lib/paper'
+import { uid, subLabel, langOf, itemsMarks, tableColCount, tableColWidths, tableRowHeights, moveColumnLine, setColumnWidth, clampRowHeight, TABLE_MIN_COL } from '../lib/paper'
 import { draftLisanInPlace, hasEnglish } from '../lib/lisanDraft'
 import { convertFinishedWord, useEnglishTyping, setEnglishTyping } from '../lib/englishTyping'
 import { logEvent, trackWord } from '../lib/activity'
@@ -424,7 +424,7 @@ export default function QuestionEditor({ q, onChange, layout }) {
             </div>
           </>
         )}
-        {q.type === 'table' && <TableEditor q={q} set={set} />}
+        {q.type === 'table' && <TableEditor q={q} set={set} patch={(p, drop = []) => { const n = { ...q, ...p }; drop.forEach(k => delete n[k]); onChange(n); }} />}
         {q.type === 'image' && <ImageEditor q={q} set={set} />}
         {['textBlock', 'table', 'image'].includes(q.type) && UI.answers && (
           <div className="mt-3"><AutoText answer minRows={2} value={q.answer || ''} onChange={(v) => set('answer', v)} placeholder="Answer or marking points (for the answer key)" /></div>
@@ -511,44 +511,172 @@ function QuranEditor({ q, set, layout }) {
   );
 }
 
-function TableEditor({ q, set }) {
+// Height of one "line" of a table row in the editor (px). On the paper a line is TABLE_LINE_EM.
+const ROW_LINE_PX = 44;
+const fmtPct = (w) => `${Math.round(w)}%`;
+const fmtLines = (n) => (n > 0 ? `${n} ${n === 1 ? 'line' : 'lines'}` : 'Fits text');
+
+// A Stepper for sizes: typing is kept as a draft and applied when the box is left (or with − / +),
+// so typing "35" never applies "3" on the way.
+function SizeStepper({ value, onCommit, ...rest }) {
+  const [draft, setDraft] = useState(null);
+  return <Stepper {...rest} value={draft ?? value} onChange={(v) => { if (typeof v === 'string') setDraft(v); else { setDraft(null); if (v !== value) onCommit(v); } }} />;
+}
+
+function TableEditor({ q, set, patch }) {
   const UI = useUI();
   const rows = q.rows || [['']];
-  const cols = Math.max(1, ...rows.map(r => r.length));
+  const cols = tableColCount(q);
+  const sized = Array.isArray(q.colWidths) || Array.isArray(q.rowHeights);
+  const savedWidths = tableColWidths(q, cols);
+  const savedHeights = tableRowHeights(q, rows.length);
+  // While a line is being dragged the sizes live here, and are saved once on release (one undo step).
+  const [drag, setDrag] = useState(null);
+  const [sizesOpen, setSizesOpen] = useState(false);
+  const wrap = useRef(null);
+  const widths = drag?.widths || savedWidths;
+  const heights = drag?.heights || savedHeights;
+  const rtl = UI.dir === 'rtl';
+
   const setRows = (r) => set('rows', r);
   const cell = (r, c, v) => setRows(rows.map((row, i) => (i === r ? Array.from({ length: cols }, (_, j) => (j === c ? v : row[j] || '')) : row)));
+  // Adding or removing rows and columns keeps the sizes in step (only when the teacher has set sizes).
+  const addRow = () => patch({ rows: [...rows, Array(cols).fill('')], ...(Array.isArray(q.rowHeights) ? { rowHeights: [...savedHeights, 0] } : {}) });
+  const removeRow = () => patch({ rows: rows.slice(0, -1), ...(Array.isArray(q.rowHeights) ? { rowHeights: savedHeights.slice(0, -1) } : {}) });
+  const addCol = () => patch({
+    rows: rows.map(r => [...Array.from({ length: cols }, (_, j) => r[j] || ''), '']),
+    ...(Array.isArray(q.colWidths) ? { colWidths: tableColWidths({ colWidths: [...savedWidths.map(w => (w * cols) / (cols + 1)), 100 / (cols + 1)] }, cols + 1).map(w => Math.round(w * 10) / 10) } : {}),
+  });
+  const removeCol = () => patch({
+    rows: rows.map(r => r.slice(0, cols - 1)),
+    ...(Array.isArray(q.colWidths) ? { colWidths: tableColWidths({ colWidths: savedWidths.slice(0, -1) }, cols - 1).map(w => Math.round(w * 10) / 10) } : {}),
+  });
+  const saveWidths = (w) => set('colWidths', w.map(x => Math.round(x * 10) / 10));
+  const saveHeights = (h) => set('rowHeights', h);
+  const evenOut = () => patch({}, ['colWidths', 'rowHeights']);
+
+  // Dragging: pointer events work for a mouse, a pen and a finger alike.
+  const startCol = (c) => (e) => {
+    e.preventDefault();
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    setDrag({ kind: 'col', index: c, x: e.clientX, width: wrap.current?.getBoundingClientRect().width || 1, start: savedWidths, widths: savedWidths });
+  };
+  const startRow = (r) => (e) => {
+    e.preventDefault();
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    const td = e.currentTarget.closest('td');
+    const px = td ? td.getBoundingClientRect().height : ROW_LINE_PX;
+    setDrag({ kind: 'row', index: r, y: e.clientY, startPx: px, heights: savedHeights });
+  };
+  const onMove = (e) => {
+    if (!drag) return;
+    if (drag.kind === 'col') {
+      const dx = (e.clientX - drag.x) * (rtl ? -1 : 1);
+      setDrag({ ...drag, widths: moveColumnLine(drag.start, drag.index, (dx / drag.width) * 100) });
+    } else {
+      const lines = clampRowHeight((drag.startPx + e.clientY - drag.y) / ROW_LINE_PX);
+      setDrag({ ...drag, heights: savedHeights.map((h, i) => (i === drag.index ? lines : h)) });
+    }
+  };
+  const onUp = () => {
+    if (!drag) return;
+    if (drag.kind === 'col' && drag.widths.some((w, i) => Math.abs(w - savedWidths[i]) > 0.05)) saveWidths(drag.widths);
+    if (drag.kind === 'row' && drag.heights[drag.index] !== savedHeights[drag.index]) saveHeights(drag.heights);
+    setDrag(null);
+  };
+  // Keyboard on a focused line: arrows move it (for people who can't drag).
+  const keyCol = (c) => (e) => {
+    const step = { ArrowRight: rtl ? -2 : 2, ArrowLeft: rtl ? 2 : -2 }[e.key];
+    if (step) { e.preventDefault(); saveWidths(moveColumnLine(savedWidths, c, step)); }
+  };
+  const keyRow = (r) => (e) => {
+    const step = { ArrowDown: 0.5, ArrowUp: -0.5 }[e.key];
+    if (step) { e.preventDefault(); saveHeights(savedHeights.map((h, i) => (i === r ? clampRowHeight((h || 1) + step) : h))); }
+  };
+
+  // On a phone the table scrolls sideways; even a very narrow column keeps about 60px to type in.
+  let edge = 0;
+  const lines = widths.slice(0, -1).map(w => (edge += w));
   const small = 'mt-3 text-sm px-3 py-2 rounded-xl border font-bold';
   return (
     <>
-      <Hint>Type in any cell, or tap the <b>book button</b> in a cell to put an ayah in it. Leave cells empty for students to write in.</Hint>
+      <Hint>Type in any cell, or tap the <b>book button</b> in a cell to put an ayah in it. Leave cells empty for students to write in. <b>Drag the lines between cells</b> to make a column wider or a row taller, so each cell fits its question and answer.</Hint>
       <div className="flex flex-wrap items-center gap-2 mb-3">
-        <AddBtn onClick={() => setRows([...rows, Array(cols).fill('')])}>Row</AddBtn>
-        <AddBtn onClick={() => setRows(rows.map(r => [...r, '']))}>Column</AddBtn>
-        {rows.length > 1 && <button type="button" onClick={() => setRows(rows.slice(0, -1))} className={`${small} text-red-600 border-red-200`}>− Row</button>}
-        {cols > 1 && <button type="button" onClick={() => setRows(rows.map(r => r.slice(0, cols - 1)))} className={`${small} text-red-600 border-red-200`}>− Column</button>}
+        <AddBtn onClick={addRow}>Row</AddBtn>
+        <AddBtn onClick={addCol}>Column</AddBtn>
+        {rows.length > 1 && <button type="button" onClick={removeRow} className={`${small} text-red-600 border-red-200`}>− Row</button>}
+        {cols > 1 && <button type="button" onClick={removeCol} className={`${small} text-red-600 border-red-200`}>− Column</button>}
+        <button type="button" aria-expanded={sizesOpen} onClick={() => setSizesOpen(o => !o)} className={`${small} inline-flex items-center gap-1.5 ${sizesOpen ? 'bg-brand-50 text-brand-800 border-brand-300' : 'text-slate-700 border-slate-300'}`}><Icon name="Ruler" size={16} />Cell sizes</button>
       </div>
       <div className="mb-3"><Toggle checked={q.headerRow} onChange={(v) => set('headerRow', v)}>First row is a heading (shaded, bold)</Toggle></div>
-      <div className="overflow-x-auto">
-        <table className="w-full border-collapse table-fixed" dir={UI.dir} style={{ minWidth: cols * 150 }}>
-          <tbody>
-            {rows.map((row, r) => (
-              <tr key={r}>
-                {Array.from({ length: cols }, (_, c) => (
-                  <td key={c} className={`border border-slate-300 p-0 align-top ${q.headerRow && r === 0 ? 'bg-slate-100' : 'bg-white'}`}>
-                    <TableCell value={row[c] || ''} head={q.headerRow && r === 0} onChange={(v) => cell(r, c, v)} />
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className="overflow-x-auto pb-2">
+        <div ref={wrap} className="relative" dir={UI.dir} style={{ minWidth: Math.max(cols * 130, ...widths.map(w => 6000 / w)) }} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
+          <table className="w-full border-collapse table-fixed" dir={UI.dir}>
+            <colgroup>{widths.map((w, c) => <col key={c} style={{ width: `${w}%` }} />)}</colgroup>
+            <tbody>
+              {rows.map((row, r) => {
+                const h = heights[r];
+                return (
+                  <tr key={r}>
+                    {Array.from({ length: cols }, (_, c) => (
+                      <td key={c} className={`relative border border-slate-300 p-0 align-top ${q.headerRow && r === 0 ? 'bg-slate-100' : 'bg-white'}`} style={h > 0 ? { height: h * ROW_LINE_PX } : undefined}>
+                        <TableCell value={row[c] || ''} head={q.headerRow && r === 0} minHeight={h > 0 ? h * ROW_LINE_PX - 2 : undefined} onChange={(v) => cell(r, c, v)} />
+                        {/* The bottom line of the row: drag it down for a taller row. */}
+                        <div role="separator" aria-orientation="horizontal" aria-label={`Row ${r + 1} height`} aria-valuetext={fmtLines(h)} tabIndex={c === 0 ? 0 : -1}
+                          onPointerDown={startRow(r)} onKeyDown={keyRow(r)} title="Drag to make this row taller or shorter"
+                          className="table-row-handle absolute inset-x-0 -bottom-2 h-4 z-10 cursor-row-resize touch-none group outline-none">
+                          <span className={`absolute inset-x-0 top-1/2 h-[3px] -mt-[1px] rounded bg-brand-500 ${drag?.kind === 'row' && drag.index === r ? 'opacity-100' : 'opacity-0 group-hover:opacity-60 group-focus-visible:opacity-100'}`} />
+                        </div>
+                      </td>
+                    ))}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {/* The lines between columns: drag sideways to share width between the two columns. */}
+          {lines.map((at, c) => (
+            <div key={c} role="separator" aria-orientation="vertical" aria-label={`Width of columns ${c + 1} and ${c + 2}`} aria-valuetext={`${fmtPct(widths[c])} and ${fmtPct(widths[c + 1])}`} tabIndex={0}
+              onPointerDown={startCol(c)} onKeyDown={keyCol(c)} title="Drag to make a column wider or narrower"
+              className="table-col-handle absolute top-0 bottom-0 w-4 -ms-2 z-20 cursor-col-resize touch-none group outline-none"
+              style={{ insetInlineStart: `${at}%` }}>
+              <span className={`absolute inset-y-0 start-1/2 w-[3px] -ms-[1px] rounded bg-brand-500 ${drag?.kind === 'col' && drag.index === c ? 'opacity-100' : 'opacity-0 group-hover:opacity-60 group-focus-visible:opacity-100'}`} />
+            </div>
+          ))}
+          {drag && (
+            <div className="absolute top-1 left-1/2 -translate-x-1/2 z-30 bg-slate-900 text-white text-xs font-bold rounded-lg px-2 py-1 pointer-events-none whitespace-nowrap" dir="ltr">
+              {drag.kind === 'col' ? `${fmtPct(drag.widths[drag.index])} · ${fmtPct(drag.widths[drag.index + 1])}` : fmtLines(drag.heights[drag.index])}
+            </div>
+          )}
+        </div>
       </div>
+      {sizesOpen && (
+        <div className="mt-3 bg-slate-50 border border-slate-200 rounded-2xl p-3" dir="ltr">
+          <div className="text-sm font-bold text-slate-700 mb-2">Column widths <span className="font-normal text-slate-500">(% of the table, {rtl ? 'column 1 is on the right' : 'column 1 is on the left'})</span></div>
+          <div className="flex flex-wrap gap-x-4 gap-y-2 mb-3">
+            {savedWidths.map((w, c) => (
+              <label key={c} className="flex items-center gap-2 text-sm font-bold text-slate-600">Col {c + 1}
+                <SizeStepper value={Math.round(w)} step={5} min={TABLE_MIN_COL} onCommit={(n) => { if (cols > 1) saveWidths(setColumnWidth(savedWidths, c, n)); }} />
+              </label>
+            ))}
+          </div>
+          <div className="text-sm font-bold text-slate-700 mb-2">Row heights <span className="font-normal text-slate-500">(lines of space; 0 = fits its text)</span></div>
+          <div className="flex flex-wrap gap-x-4 gap-y-2">
+            {savedHeights.map((h, r) => (
+              <label key={r} className="flex items-center gap-2 text-sm font-bold text-slate-600">Row {r + 1}
+                <SizeStepper value={h} step={0.5} decimals onCommit={(n) => saveHeights(savedHeights.map((x, i) => (i === r ? clampRowHeight(h === 0 && n > 0 ? Math.max(n, 1.5) : n) : x)))} />
+              </label>
+            ))}
+          </div>
+          {sized && <button type="button" onClick={evenOut} className="mt-3 text-sm px-3 py-2 rounded-xl border font-bold text-slate-700 border-slate-300 bg-white inline-flex items-center gap-1.5"><Icon name="RotateCcw" size={15} />Make all even again</button>}
+        </div>
+      )}
     </>
   );
 }
 
 // One table cell: plain text with a book button, or — when it holds an ayah — the ayah itself with Change / ✕.
-function TableCell({ value, head, onChange }) {
+function TableCell({ value, head, minHeight, onChange }) {
   const UI = useUI();
   useQuran();
   const [edit, setEdit] = useState(false);
@@ -573,7 +701,7 @@ function TableCell({ value, head, onChange }) {
   }
   return (
     <div className="relative">
-      <textarea rows={1} value={value} onChange={(e) => onChange(e.target.value)} onBlur={() => setEdit(false)} autoFocus={edit} dir={UI.dir}
+      <textarea rows={1} value={value} onChange={(e) => onChange(e.target.value)} onBlur={() => setEdit(false)} autoFocus={edit} dir={UI.dir} style={minHeight ? { minHeight } : undefined}
         className={`w-full resize-none px-2 py-2 pe-9 ${UI.font} text-lg outline-none focus:bg-brand-50 bg-transparent ${head ? 'font-bold' : ''}`} />
       <button type="button" aria-label="Put an ayah in this cell" title="Put an ayah in this cell" onMouseDown={(e) => e.preventDefault()}
         onClick={() => UI.openQuran({ onDone: (tok) => { setEdit(false); onChange(value.trim() ? `${value.trim()} ${tok}` : tok); } })}

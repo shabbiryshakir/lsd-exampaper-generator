@@ -130,3 +130,41 @@ describe('Part of an ayah (w=)', async () => {
     expect(parseRich('{{q 2:255}}')[0].token.words).toBeNull()
   })
 })
+
+describe('Table cell sizes', async () => {
+  const { tableColWidths, tableRowHeights, moveColumnLine, setColumnWidth, clampRowHeight, toCloud, fromCloud, TABLE_MIN_COL } = await import('../src/lib/paper')
+  const sum = (a) => Math.round(a.reduce((x, y) => x + y, 0) * 10) / 10
+  const q = { rows: [['a', 'b', 'c'], ['', '', '']] }
+  it('old tables (no sizes) keep even columns and rows that fit their text', () => {
+    expect(tableColWidths(q).map(w => Math.round(w * 100) / 100)).toEqual([33.33, 33.33, 33.33])
+    expect(tableRowHeights(q)).toEqual([0, 0])
+  })
+  it('saved sizes are read back, and broken or missing ones are repaired', () => {
+    expect(tableColWidths({ ...q, colWidths: [50, 25, 25] })).toEqual([50, 25, 25])
+    expect(sum(tableColWidths({ ...q, colWidths: [60, 'x'] }))).toBe(100)       // a column added later gets the average
+    expect(tableColWidths({ ...q, colWidths: [1, 1, 2] })).toEqual([25, 25, 50]) // always adds up to 100
+    expect(tableRowHeights({ ...q, rowHeights: [3, -1, 9] })).toEqual([3, 0])    // one per row
+    expect(tableRowHeights({ ...q, rowHeights: [99] })[0]).toBe(15)
+  })
+  it('dragging a line only changes the two columns beside it, never below the minimum', () => {
+    expect(moveColumnLine([30, 40, 30], 0, 10)).toEqual([40, 30, 30])
+    expect(moveColumnLine([30, 40, 30], 1, -100)).toEqual([30, TABLE_MIN_COL, 65])
+    expect(moveColumnLine([50, 50], 1, 10)).toEqual([50, 50])
+  })
+  it('typing a width shares the rest between the other columns', () => {
+    const w = setColumnWidth([25, 25, 50], 0, 50)
+    expect(w[0]).toBe(50)
+    expect(sum(w)).toBe(100)
+    expect(w[2]).toBeGreaterThan(w[1])
+  })
+  it('row heights go in half lines; under 1½ lines is the normal height', () => {
+    expect(clampRowHeight(2.3)).toBe(2.5)
+    expect(clampRowHeight(1.2)).toBe(0)
+    expect(clampRowHeight(40)).toBe(15)
+  })
+  it('sizes survive saving to the cloud', () => {
+    const t = { ...q, colWidths: [50, 25, 25], rowHeights: [0, 3] }
+    expect(fromCloud(toCloud(t))).toEqual(t)
+    expect(normalizeSubjects([{ id: 's', questions: [{ id: 't', type: 'table', ...t }] }])[0].questions[0]).toMatchObject({ colWidths: [50, 25, 25], rowHeights: [0, 3] })
+  })
+})
