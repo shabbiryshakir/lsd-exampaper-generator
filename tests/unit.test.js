@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { draftLisan, draftLisanInPlace, hasEnglish } from '../src/lib/lisanDraft'
 import { convertFinishedWord } from '../src/lib/englishTyping'
-import { questionMarks, itemsMarks, subjectTotal, grandTotal, splitBlankText, blankCount, answerParts, normalizeLayout, normalizeSubjects, DEFAULT_LAYOUT, PAGE_PRESETS } from '../src/lib/paper'
+import { questionMarks, itemsMarks, subjectTotal, grandTotal, splitBlankText, blankCount, answerParts, normalizeLayout, normalizeSubjects, DEFAULT_LAYOUT, PAGE_PRESETS, DEFAULT_SCHOOL_INFO, LEGACY_SCHOOL_INFO, savedSchoolOf } from '../src/lib/paper'
 
 describe('English → Lisan draft', () => {
   it('uses the dictionary for known names and joins', () => {
@@ -166,5 +166,19 @@ describe('Table cell sizes', async () => {
     const t = { ...q, colWidths: [50, 25, 25], rowHeights: [0, 3] }
     expect(fromCloud(toCloud(t))).toEqual(t)
     expect(normalizeSubjects([{ id: 's', questions: [{ id: 't', type: 'table', ...t }] }])[0].questions[0]).toMatchObject({ colWidths: [50, 25, 25], rowHeights: [0, 3] })
+  })
+})
+
+describe('school name and logo', () => {
+  it('a new teacher starts with no school, not Panjataniyah', () => {
+    expect(DEFAULT_SCHOOL_INFO.nameAr).toBe('')
+    expect(DEFAULT_SCHOOL_INFO.logo).toBe('')
+    expect(LEGACY_SCHOOL_INFO.nameAr).toContain('پنجتنية')
+  })
+  it('reads the school a teacher saved, or nothing', () => {
+    expect(savedSchoolOf({ schoolSettings: { nameAr: 'My school', logo: 'data:x' } })).toEqual({ nameAr: 'My school', logo: 'data:x' })
+    expect(savedSchoolOf({ schoolSettings: { nameAr: 'Only name' } })).toEqual({ nameAr: 'Only name', logo: '' })
+    expect(savedSchoolOf({})).toBeNull()
+    expect(savedSchoolOf(null)).toBeNull()
   })
 })
