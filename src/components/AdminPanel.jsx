@@ -146,8 +146,8 @@ export default function AdminPanel({ onOpenPaper, onFeedbackCount, startTab = 'u
         <Box title="School name & logo">
           <div className="text-sm space-y-0.5 mb-2">
             <div><b>{view.schools.ownSchool}</b> teachers set their own school</div>
-            <div><b>{view.schools.legacy}</b> chose Panjataniyah</div>
-            <div><b>{view.schools.unset}</b> never set one</div>
+            <div><b>{view.schools.legacy}</b> saved Panjataniyah</div>
+            <div><b>{view.schools.unset}</b> never set one (they print Panjataniyah)</div>
             <div><b>{view.schools.logos}</b> added a logo</div>
           </div>
           {view.schools.names.slice(0, 6).map(([k, n]) => <Bar key={k} label={k} n={n} max={view.schools.names[0][1]} />)}
@@ -212,7 +212,7 @@ export default function AdminPanel({ onOpenPaper, onFeedbackCount, startTab = 'u
             <Icon name="UserRound" className="text-slate-400" />
             <div className="flex-1 min-w-0">
               <div className="font-bold text-slate-900 truncate">{u.name || 'Unknown teacher'}</div>
-              <div className="text-xs text-slate-500 truncate" dir="auto">{[u.email, u.school || (u.schoolSettings?.logo ? 'logo only' : 'no school set'), u.schoolSettings?.logo && u.school ? 'logo' : ''].filter(Boolean).join(' · ') || u.id}</div>
+              <div className="text-xs text-slate-500 truncate" dir="auto">{[u.email, u.school || (u.schoolSettings?.logo ? 'logo only' : 'no school set (prints Panjataniyah)'), u.schoolSettings?.logo && u.school ? 'logo' : ''].filter(Boolean).join(' · ') || u.id}</div>
             </div>
             <div className="text-end text-xs text-slate-500 shrink-0">
               <div className="font-bold text-slate-800 text-sm">{u.papers.filter(p => !p.deletedAt).length} papers</div>

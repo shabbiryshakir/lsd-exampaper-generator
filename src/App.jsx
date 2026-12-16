@@ -237,8 +237,8 @@ function App() {
   const schoolRef = useRef(schoolSettings);
   schoolRef.current = schoolSettings;
   // 'unknown' until the user document loads; 'saved' once this teacher has their own school saved;
-  // 'unset' when they never saved one. schoolPrompt asks them on the home screen: 'confirm' (they
-  // have been printing the old built-in school name) or 'new' (a new teacher, nothing printed yet).
+  // 'unset' when they never saved one: they print the built-in name, and the home screen tells them
+  // so and how to change it (schoolPrompt) until they save their own or say it is theirs.
   const [schoolStatus, setSchoolStatus] = useState('unknown');
   const [schoolPrompt, setSchoolPrompt] = useState(null);
   const [header, setHeader] = useState(() => defaultsFor('lsd').header);
@@ -447,14 +447,12 @@ function App() {
     setSchoolStatus('saved'); setSchoolPrompt(null);
     logEvent('school_saved', { name: clean.nameAr.slice(0, 120), logo: !!clean.logo });
   };
-  // A teacher with no saved school: someone who already made papers has been printing the old
-  // built-in name, so they keep it until they confirm or change it; a new teacher starts blank.
+  // A teacher with no saved school keeps printing the built-in name, and is shown how to change it.
   useEffect(() => {
-    if (schoolStatus !== 'unset' || papersLoading || !user || DEMO) return;
-    const madePapers = savedPapers.some(p => p.userId === user.uid);
-    setSchoolSettings(madePapers ? LEGACY_SCHOOL_INFO : DEFAULT_SCHOOL_INFO);
-    setSchoolPrompt(madePapers ? 'confirm' : 'new');
-  }, [schoolStatus, papersLoading, user]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (schoolStatus !== 'unset' || !user || DEMO) return;
+    setSchoolSettings(DEFAULT_SCHOOL_INFO);
+    setSchoolPrompt('notice');
+  }, [schoolStatus, user]); // eslint-disable-line react-hooks/exhaustive-deps
   const updateAppSettings = (patch) => {
     const s = { ...appSettings, ...patch };
     setAppSettings(s); store.set('appSettings', JSON.stringify(s));
@@ -1029,20 +1027,19 @@ function App() {
             </div>
           )}
           {schoolPrompt && (
-            <div className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl bg-brand-50 border border-brand-200 p-3">
-              <Icon name="School" className="text-brand-700" />
-              {schoolPrompt === 'confirm' ? (
-                <>
-                  <p className="flex-1 min-w-[14rem] text-sm text-brand-900"><b>Is this your school?</b> Your papers print <span className="font-arabic text-lg" dir="rtl">{LEGACY_SCHOOL_INFO.nameAr}</span> as the school name.</p>
-                  <button onClick={() => saveSchool(LEGACY_SCHOOL_INFO)} className="px-3 py-1.5 rounded-lg bg-brand-700 text-white text-sm font-bold">Yes, keep it</button>
-                  <button onClick={() => setModal('settings')} className="px-3 py-1.5 rounded-lg border border-brand-300 text-brand-800 text-sm font-bold">Change it</button>
-                </>
-              ) : (
-                <>
-                  <p className="flex-1 min-w-[14rem] text-sm text-brand-900"><b>Add your school name and logo.</b> They are printed on your papers.</p>
-                  <button onClick={() => setModal('settings')} className="px-3 py-1.5 rounded-lg bg-brand-700 text-white text-sm font-bold">Add my school</button>
-                </>
-              )}
+            <div className="mb-4 rounded-2xl bg-brand-50 border border-brand-200 p-4">
+              <div className="flex items-start gap-3">
+                <Icon name="School" size={26} className="text-brand-700 mt-0.5 shrink-0" />
+                <div className="flex-1 min-w-0">
+                  <p className="font-bold text-brand-900">This school name is printed at the top of your papers:</p>
+                  <p className="font-arabic text-2xl text-slate-900 my-1" dir="rtl">{schoolSettings?.nameAr}</p>
+                  <p className="text-sm text-brand-900">Not your school? Put your own school name and logo. Each teacher sets their own, and you can change it any time in <b>Menu → School name &amp; logo</b>.</p>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2 mt-3 sm:ps-9">
+                <button onClick={() => setModal('settings')} className="px-4 py-2 rounded-xl bg-brand-700 text-white text-sm font-bold inline-flex items-center gap-1.5"><Icon name="School" size={16} />Change school name &amp; logo</button>
+                <button onClick={() => saveSchool(schoolSettings)} className="px-4 py-2 rounded-xl border border-brand-300 text-brand-800 text-sm font-bold">This is my school</button>
+              </div>
             </div>
           )}
           <section className="relative overflow-hidden rounded-3xl bg-brand-900 text-white p-5 sm:p-7 mb-6 shadow-lift">
@@ -1219,7 +1216,7 @@ function App() {
           ) : (
             <>
               <div className="print:hidden" style={{ zoom: uiZoom }}>
-                <Editor onDeleted={(what) => showToast(`${what} deleted`, 'ok', { label: 'Undo', run: undo })} onOpenGuide={(section) => setGuide({ section })} header={header} setHeader={setHeader} subjects={subjects} setSubjects={setSubjects} layout={layout} setLayout={setLayout}
+                <Editor school={schoolSettings} onEditSchool={() => setModal('settings')} onDeleted={(what) => showToast(`${what} deleted`, 'ok', { label: 'Undo', run: undo })} onOpenGuide={(section) => setGuide({ section })} header={header} setHeader={setHeader} subjects={subjects} setSubjects={setSubjects} layout={layout} setLayout={setLayout}
                   activeId={activeId} setActiveId={setActiveId}
                   showAnswers={showAnswers} setShowAnswers={(v) => { setShowAnswers(v); store.set('showAnswers', v ? '1' : '0'); }}
                   templates={templates.filter(t => (t.language || 'lsd') === (layout.language || 'lsd'))} onSaveTemplate={saveTemplate} onDeleteTemplate={deleteTemplate}
@@ -1441,7 +1438,7 @@ function App() {
 
       {modal === 'settings' && (
         <Modal title="School name & logo" onClose={closeSettings} footer={<PrimaryBtn onClick={closeSettings} className="w-full py-3.5 text-lg">Save</PrimaryBtn>}>
-          <p className="text-sm text-slate-500 mb-4">Printed on the cover of your papers. On papers you share or write together, each teacher’s own school name and logo is used.</p>
+          <p className="text-sm text-slate-600 mb-4">This name and logo are printed at the top of every paper you make. Type your own school’s name and choose its logo, then tap Save. They are yours only: colleagues you share or write papers with print their own.</p>
           <label className="block text-sm font-bold text-slate-600 mb-1">School name</label>
           <input type="text" value={schoolSettings?.nameAr || ''} placeholder="Your school's name" onChange={(e) => updateSchoolSettings({ ...schoolSettings, nameAr: e.target.value })} className="w-full border border-slate-300 px-3 py-2 rounded-xl mb-5 font-arabic text-2xl focus:border-brand-500 focus:outline-none" dir="auto" />
           <label className="block text-sm font-bold text-slate-600 mb-1">Logo</label>

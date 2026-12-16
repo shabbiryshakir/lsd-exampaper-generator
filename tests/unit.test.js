@@ -170,10 +170,9 @@ describe('Table cell sizes', async () => {
 })
 
 describe('school name and logo', () => {
-  it('a new teacher starts with no school, not Panjataniyah', () => {
-    expect(DEFAULT_SCHOOL_INFO.nameAr).toBe('')
-    expect(DEFAULT_SCHOOL_INFO.logo).toBe('')
-    expect(LEGACY_SCHOOL_INFO.nameAr).toContain('پنجتنية')
+  it('teachers who never set a school keep the built-in name', () => {
+    expect(DEFAULT_SCHOOL_INFO.nameAr).toContain('پنجتنية')
+    expect(LEGACY_SCHOOL_INFO).toEqual(DEFAULT_SCHOOL_INFO)
   })
   it('reads the school a teacher saved, or nothing', () => {
     expect(savedSchoolOf({ schoolSettings: { nameAr: 'My school', logo: 'data:x' } })).toEqual({ nameAr: 'My school', logo: 'data:x' })
