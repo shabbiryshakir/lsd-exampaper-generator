@@ -64,7 +64,15 @@ export const langOf = (layout) => LANGUAGES[layout?.language] || LANGUAGES.lsd;
 // Kept for older imports.
 export const DARAJAH_OPTIONS = LANGUAGES.lsd.classes;
 
+// Printed for every teacher who has not saved their own school name and logo. The home screen and
+// Page style show them which name is printed and how to change it.
 export const DEFAULT_SCHOOL_INFO = { nameAr: 'پنجتنية هاير سيكندري اسكول - برواني', logo: '' };
+export const LEGACY_SCHOOL_INFO = DEFAULT_SCHOOL_INFO;
+// The school saved in a users/{uid} document, or null when the teacher never saved one.
+export const savedSchoolOf = (userDoc) => {
+  const s = userDoc?.schoolSettings;
+  return s && typeof s === 'object' ? { nameAr: String(s.nameAr || ''), logo: String(s.logo || '') } : null;
+};
 
 export const DEFAULT_HEADER = {
   className: 'الدرجة الرابعة',

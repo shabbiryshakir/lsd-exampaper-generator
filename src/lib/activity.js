@@ -34,6 +34,18 @@ export function startPresence(user) {
 }
 export function stopPresence() { if (timer) clearInterval(timer); timer = null; }
 
+// Paper titles are kept short in the activity log.
+export const paperTitle = (header) => clip([header?.examName, header?.className].filter(Boolean).join(' — ') || 'Untitled', 120);
+
+// Editing a paper saves it every few seconds, so only one "edited" event per paper every 15 minutes.
+const lastEdit = new Map();
+export function logPaperEdit(paperId, header) {
+  const now = Date.now();
+  if (!paperId || now - (lastEdit.get(paperId) || 0) < 15 * 60000) return;
+  lastEdit.set(paperId, now);
+  logEvent('paper_edited', { paperId, title: paperTitle(header) });
+}
+
 // Words that turned into Lisan while typing in a paper: sent as one event every ~20 seconds (not one per word).
 let words = [], wordTimer = null;
 const flushWords = () => {

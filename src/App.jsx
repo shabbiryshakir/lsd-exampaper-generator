@@ -10,14 +10,14 @@ import ErrorBoundary from './components/ErrorBoundary'
 import AdminPanel, { isAdmin } from './components/AdminPanel'
 import Converter from './components/Converter'
 import { loadDictionary } from './lib/dictionary'
-import { logEvent, startPresence } from './lib/activity'
+import { logEvent, logPaperEdit, paperTitle, startPresence } from './lib/activity'
 import { Wordmark, BrandMark } from './components/Brand'
 import Guide from './components/guide/Guide'
 import WhatsNewBody from './components/WhatsNew'
 import FeedbackForm from './components/FeedbackForm'
 import { watchNewFeedback, notify } from './lib/feedback'
 import { BRAND, BUILD_TIME, CLASSIC_URL } from './lib/brand'
-import { DEFAULT_SCHOOL_INFO, uid, LANGUAGES, langOf, defaultsFor, normalizeSubjects, normalizeHeader, normalizeLayout, paperSizeKb, cloneWithNewIds, pickPrint, answerStats, grandTotal, toCloud, fromCloud } from './lib/paper'
+import { DEFAULT_SCHOOL_INFO, LEGACY_SCHOOL_INFO, savedSchoolOf, uid, LANGUAGES, langOf, defaultsFor, normalizeSubjects, normalizeHeader, normalizeLayout, paperSizeKb, cloneWithNewIds, pickPrint, answerStats, grandTotal, toCloud, fromCloud } from './lib/paper'
 import { downloadPdf, resizeImage } from './lib/pdf'
 import { WHATS_NEW, LATEST_VERSION } from './lib/whatsNew'
 import { saveDraft, loadDraft, clearDraft, addVersion, listVersions } from './lib/local'
@@ -232,7 +232,15 @@ function App() {
     },
   });
 
-  const [schoolSettings, setSchoolSettings] = useState(() => store.json('schoolSettings', DEFAULT_SCHOOL_INFO));
+  // The dev-only demo prints a sample school so its papers look complete.
+  const [schoolSettings, setSchoolSettings] = useState(() => (DEMO ? LEGACY_SCHOOL_INFO : store.json('schoolSettings', DEFAULT_SCHOOL_INFO)));
+  const schoolRef = useRef(schoolSettings);
+  schoolRef.current = schoolSettings;
+  // 'unknown' until the user document loads; 'saved' once this teacher has their own school saved;
+  // 'unset' when they never saved one: they print the built-in name, and the home screen tells them
+  // so and how to change it (schoolPrompt) until they save their own or say it is theirs.
+  const [schoolStatus, setSchoolStatus] = useState('unknown');
+  const [schoolPrompt, setSchoolPrompt] = useState(null);
   const [header, setHeader] = useState(() => defaultsFor('lsd').header);
   const [subjects, setSubjects] = useState(() => defaultsFor('lsd').subjects);
   const [layout, setLayout] = useState(() => defaultsFor('lsd').layout);
@@ -287,7 +295,7 @@ function App() {
   // Escape closes any open window.
   useEffect(() => {
     if (!modal) return;
-    const onKey = (e) => { if (e.key === 'Escape') setModal(null); };
+    const onKey = (e) => { if (e.key !== 'Escape') return; if (modal === 'settings') closeSettings(); else setModal(null); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [modal]);
@@ -315,6 +323,9 @@ function App() {
       if (currentUser) {
         setUser(currentUser);
         setAppState(s => (s === 'loading' || s === 'login' ? 'dashboard' : s));
+        // A school name and logo left on this device by another teacher are never used for this one.
+        const owner = store.get('schoolOwner');
+        if (owner && owner !== currentUser.uid) forgetSchoolOnDevice();
         loadUserDoc(currentUser.uid);
         // Name and email let the admin panel show who each teacher is.
         setDoc(doc(db, 'users', currentUser.uid), { displayName: currentUser.displayName || '', email: currentUser.email || '', lastSeen: new Date().toISOString() }, { merge: true }).catch(() => {});
@@ -389,7 +400,7 @@ function App() {
   };
   const handleLogout = async () => {
     if (!window.confirm('Sign out of this device?')) return;
-    try { await signOut(auth); store.set('session', 'null'); setModal(null); setAppState('login'); } catch (error) { console.error(error); }
+    try { logEvent('sign_out'); await signOut(auth); store.set('session', 'null'); forgetSchoolOnDevice(); setModal(null); setAppState('login'); } catch (error) { console.error(error); }
   };
 
   // ---- user document: school settings, app settings, templates ----
@@ -400,15 +411,48 @@ function App() {
   const loadUserDoc = async (userId) => {
     try {
       const snap = await getDoc(doc(db, 'users', userId));
+      const d = snap.exists() ? fromCloud(snap.data()) : {};
+      const saved = savedSchoolOf(d);
+      const onDevice = store.json('schoolSettings', null);
+      const deviceOwner = store.get('schoolOwner');
+      if (saved) {
+        keepSchoolOnDevice(saved, userId); setSchoolSettings(saved); setSchoolStatus('saved');
+      } else if (onDevice && (deviceOwner === userId || (!deviceOwner && (onDevice.logo || (onDevice.nameAr && onDevice.nameAr !== LEGACY_SCHOOL_INFO.nameAr))))) {
+        // Set on this device but never reached the cloud (older versions saved only when the window
+        // was closed with Save or ×): keep it and save it to the teacher's account now.
+        const s = savedSchoolOf({ schoolSettings: onDevice });
+        keepSchoolOnDevice(s, userId); setSchoolSettings(s); setSchoolStatus('saved');
+        setDoc(doc(db, 'users', userId), { schoolSettings: s }, { merge: true }).catch(() => {});
+      } else {
+        setSchoolStatus('unset');
+      }
       if (!snap.exists()) return;
-      const d = fromCloud(snap.data());
-      if (d.schoolSettings) { setSchoolSettings(d.schoolSettings); store.set('schoolSettings', JSON.stringify(d.schoolSettings)); }
       if (Array.isArray(d.templates)) { setTemplates(d.templates); store.set('templates', JSON.stringify(d.templates)); }
       if (d.appSettings) { const s = { ...DEFAULT_APP_SETTINGS, ...d.appSettings }; setAppSettings(s); store.set('appSettings', JSON.stringify(s)); }
       if (d.folderData && Array.isArray(d.folderData.list)) { const f = { list: d.folderData.list, of: d.folderData.of || {} }; setFolderData(f); store.set('folderData', JSON.stringify(f)); }
     } catch (error) { console.error('Error loading user data:', error); }
   };
-  const updateSchoolSettings = (s) => { setSchoolSettings(s); store.set('schoolSettings', JSON.stringify(s)); };
+  const keepSchoolOnDevice = (s, ownerId) => { store.set('schoolSettings', JSON.stringify(s)); if (ownerId) store.set('schoolOwner', ownerId); };
+  const forgetSchoolOnDevice = () => {
+    try { localStorage.removeItem('schoolSettings'); localStorage.removeItem('schoolOwner'); } catch { /* storage blocked */ }
+    setSchoolSettings(DEFAULT_SCHOOL_INFO); setSchoolStatus('unknown'); setSchoolPrompt(null);
+  };
+  const updateSchoolSettings = (s) => { setSchoolSettings(s); keepSchoolOnDevice(s, user?.uid); };
+  // Saves the school to the teacher's account; from then on it is theirs on every device.
+  const saveSchool = (s) => {
+    const clean = savedSchoolOf({ schoolSettings: s });
+    updateSchoolSettings(clean);
+    if (!clean.nameAr.trim() && !clean.logo) return; // nothing to save yet; keep asking on the home screen
+    userDocWrite({ schoolSettings: clean });
+    setSchoolStatus('saved'); setSchoolPrompt(null);
+    logEvent('school_saved', { name: clean.nameAr.slice(0, 120), logo: !!clean.logo });
+  };
+  // A teacher with no saved school keeps printing the built-in name, and is shown how to change it.
+  useEffect(() => {
+    if (schoolStatus !== 'unset' || !user || DEMO) return;
+    setSchoolSettings(DEFAULT_SCHOOL_INFO);
+    setSchoolPrompt('notice');
+  }, [schoolStatus, user]); // eslint-disable-line react-hooks/exhaustive-deps
   const updateAppSettings = (patch) => {
     const s = { ...appSettings, ...patch };
     setAppSettings(s); store.set('appSettings', JSON.stringify(s));
@@ -449,7 +493,7 @@ function App() {
   };
   const saveTemplate = (t, msg = 'Saved to your templates') => {
     const { builtin, ...rest } = t; // eslint-disable-line no-unused-vars
-    if (updateTemplates([{ ...rest, id: uid(), createdAt: new Date().toISOString(), data: JSON.parse(JSON.stringify(t.data)) }, ...templates])) showToast(msg);
+    if (updateTemplates([{ ...rest, id: uid(), createdAt: new Date().toISOString(), data: JSON.parse(JSON.stringify(t.data)) }, ...templates])) { showToast(msg); logEvent('template_saved', { title: String(t.name || '').slice(0, 120) }); }
   };
   const deleteTemplate = (id) => updateTemplates(templates.filter(t => t.id !== id));
 
@@ -459,7 +503,8 @@ function App() {
     try { updateSchoolSettings({ ...schoolSettings, logo: await resizeImage(file) }); }
     catch { alert('Could not read that image. Please try a PNG or JPG.'); }
   };
-  const closeSettings = () => { setModal(null); userDocWrite({ schoolSettings }); };
+  // Reads the latest school through a ref, because Escape closes this window from an older render.
+  const closeSettings = () => { setModal(null); saveSchool(schoolRef.current); };
 
   // ---- papers: the teacher's own, plus papers colleagues invited them to ----
   const loadUserPapers = async (userId) => {
@@ -529,6 +574,8 @@ function App() {
         const now = latestRef.current;
         applyContent(now === thisSnapshot ? written : mergePaper(content, JSON.parse(now), written));
       }
+      if (isNewPaper) logEvent('paper_created', { paperId: currentPaperId, title: paperTitle(written.header), language: written.layout?.language || 'lsd' });
+      else logPaperEdit(currentPaperId, written.header);
       setIsNewPaper(false);
       setPaperMeta(m => ({ ...m, ownerId }));
       setSyncState(navigator.onLine || DEMO ? 'saved' : 'offline');
@@ -616,6 +663,7 @@ function App() {
   };
   const openSavedPaper = (paper) => loadIntoEditor(paper.id, contentOf(paper, user?.uid), { meta: metaOf(paper) });
   const duplicatePaper = (paper, msg = 'Copy created') => {
+    logEvent('paper_copied', { title: paperTitle(paper.header) });
     // A copy keeps this teacher's own print settings for the original.
     const c = paper.id ? contentOf(paper, user?.uid) : paper;
     loadIntoEditor(null, { ...c, subjects: cloneWithNewIds(c.subjects || []).map(s => ({ ...s, assignee: null })) }, { isNew: true });
@@ -627,23 +675,25 @@ function App() {
     if (!window.confirm(`Move "${paper.header?.examName || 'this paper'}" (${paper.header?.className || ''}) to the trash? You can restore it for ${TRASH_DAYS} days.`)) return false;
     const deletedAt = new Date().toISOString();
     if (!DEMO) setDoc(doc(db, 'papers', paper.id), { deletedAt }, { merge: true }).catch(err => console.error(err));
+    logEvent('paper_trashed', { paperId: paper.id, title: paperTitle(paper.header) });
     setSavedPapers(list => list.map(p => (p.id === paper.id ? { ...p, deletedAt } : p)));
     showToast('Moved to trash');
     return true;
   };
   const restorePaper = (paper) => {
     if (!DEMO) setDoc(doc(db, 'papers', paper.id), { deletedAt: null }, { merge: true }).catch(err => console.error(err));
+    logEvent('paper_restored', { paperId: paper.id, title: paperTitle(paper.header) });
     setSavedPapers(list => list.map(p => (p.id === paper.id ? { ...p, deletedAt: null } : p)));
     showToast('Paper restored');
   };
   const deleteForever = async (paper) => {
     if (!window.confirm('Delete this paper forever? This cannot be undone.')) return;
-    try { if (!DEMO) await deleteDoc(doc(db, 'papers', paper.id)); setSavedPapers(list => list.filter(p => p.id !== paper.id)); }
+    try { if (!DEMO) await deleteDoc(doc(db, 'papers', paper.id)); setSavedPapers(list => list.filter(p => p.id !== paper.id)); logEvent('paper_deleted', { paperId: paper.id, title: paperTitle(paper.header) }); }
     catch (error) { console.error(error); alert('Failed to delete.'); }
   };
   const leaveSharedPaper = async (paper) => {
     if (!window.confirm('Leave this paper? It disappears from your list; your colleagues keep it.')) return false;
-    try { if (!DEMO) await leavePaper(paper.id, user.uid); setSavedPapers(list => list.filter(p => p.id !== paper.id)); showToast('You left the paper'); return true; }
+    try { if (!DEMO) await leavePaper(paper.id, user.uid); setSavedPapers(list => list.filter(p => p.id !== paper.id)); showToast('You left the paper'); logEvent('paper_left', { paperId: paper.id, title: paperTitle(paper.header) }); return true; }
     catch (error) { console.error(error); alert('Could not leave the paper. Please check your internet connection.'); return false; }
   };
 
@@ -671,6 +721,7 @@ function App() {
       const named = `${header.className} - ${header.examName} ${header.hijriYear}`;
       const base = rtl.test(named) ? `${previewMode === 'key' ? 'Answer Key' : 'Paper'} - ${header.hijriYear} - ${header.paperNumber || ''} - ${new Date().toISOString().slice(0, 10)}` : `${named}${suffix}`;
       await downloadPdf(pagesRef.current, `${base.replace(/\s+-\s+-/g, ' -')}.pdf`, (i, n) => setPdfProgress(`${i}/${n}`));
+      logEvent('pdf_download', { paperId: currentPaperId, title: paperTitle(header), mode: previewMode });
     } catch (error) { console.error(error); alert('Could not create the PDF. Please try "Print" instead.'); }
     setPdfProgress(null);
   };
@@ -714,6 +765,7 @@ function App() {
         setDoc(doc(db, 'papers', currentPaperId), { shareCodes: { [user.uid]: code } }, { merge: true }).catch(() => {});
         setPaperMeta(m => ({ ...m, shareCodes: { ...(m.shareCodes || {}), [user.uid]: code } }));
       }
+      logEvent('paper_shared', { paperId: currentPaperId, title: title.slice(0, 120) });
       setShownCode({ code, kind: 'paper', title, text: `${firstName(user.displayName)} shared a paper with you on ${BRAND.name}: ${title}` });
       setModal('shareCode');
     } catch (error) { console.error(error); setModal(null); alert('Could not create a share code. Please try again.'); }
@@ -732,6 +784,7 @@ function App() {
     if (!needOnline()) return;
     try {
       const code = await createShare(user, { kind: 'template', title: t.name, data: t });
+      logEvent('template_shared', { title: String(t.name || '').slice(0, 120) });
       setShownCode({ code, kind: 'template', title: t.name, text: `${firstName(user.displayName)} shared a template with you on ${BRAND.name}: ${t.name}` });
       setModal('shareCode');
     } catch (error) { console.error(error); alert('Could not create a share code. Please try again.'); }
@@ -743,6 +796,7 @@ function App() {
     try {
       await ensureSaved();
       const code = await createInvite(user, currentPaperId, `${header.examName} — ${header.className}`);
+      logEvent('invite_created', { paperId: currentPaperId, title: paperTitle(header) });
       setPaperMeta(m => ({ ...m, inviteCode: code, members: [...new Set([...(m.members || []), user.uid])], memberInfo: { ...(m.memberInfo || {}), [user.uid]: { name: user.displayName || '' } } }));
     } catch (error) { console.error(error); alert('Could not create an invite code. Please try again.'); }
     setCodeBusy(false);
@@ -772,7 +826,7 @@ function App() {
     const r = codeResult;
     if (!r) return;
     if (r.type === 'share' && r.kind === 'template') { saveTemplate({ ...r.data, kind: r.data?.kind || 'question' }, 'Template added to your templates'); setModal(null); return; }
-    if (r.type === 'share') { setSharedView(r); setPreviewMode('paper'); setModal(null); setAppState('shared'); window.scrollTo(0, 0); return; }
+    if (r.type === 'share') { logEvent('shared_paper_opened', { title: String(r.title || '').slice(0, 120) }); setSharedView(r); setPreviewMode('paper'); setModal(null); setAppState('shared'); window.scrollTo(0, 0); return; }
     // Invitation to work together.
     setCodeBusy(true);
     try {
@@ -782,6 +836,7 @@ function App() {
       setSavedPapers(list => [paper, ...list.filter(p => p.id !== paperId)]);
       openSavedPaper(paper);
       showToast(`You joined “${r.title}”`);
+      logEvent('paper_joined', { paperId, title: String(r.title || '').slice(0, 120) });
     } catch (error) { console.error(error); alert('Could not join this paper. The code may have been turned off.'); }
     setCodeBusy(false);
   };
@@ -971,6 +1026,22 @@ function App() {
               <button onClick={() => { store.set('notifAsked', '1'); setNotifAsk(false); }} className="text-sm font-bold text-amber-800">Not now</button>
             </div>
           )}
+          {schoolPrompt && (
+            <div className="mb-4 rounded-2xl bg-brand-50 border border-brand-200 p-4">
+              <div className="flex items-start gap-3">
+                <Icon name="School" size={26} className="text-brand-700 mt-0.5 shrink-0" />
+                <div className="flex-1 min-w-0">
+                  <p className="font-bold text-brand-900">This school name is printed at the top of your papers:</p>
+                  <p className="font-arabic text-2xl text-slate-900 my-1" dir="rtl">{schoolSettings?.nameAr}</p>
+                  <p className="text-sm text-brand-900">Not your school? Put your own school name and logo. Each teacher sets their own, and you can change it any time in <b>Menu → School name &amp; logo</b>.</p>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2 mt-3 sm:ps-9">
+                <button onClick={() => setModal('settings')} className="px-4 py-2 rounded-xl bg-brand-700 text-white text-sm font-bold inline-flex items-center gap-1.5"><Icon name="School" size={16} />Change school name &amp; logo</button>
+                <button onClick={() => saveSchool(schoolSettings)} className="px-4 py-2 rounded-xl border border-brand-300 text-brand-800 text-sm font-bold">This is my school</button>
+              </div>
+            </div>
+          )}
           <section className="relative overflow-hidden rounded-3xl bg-brand-900 text-white p-5 sm:p-7 mb-6 shadow-lift">
             <div className="absolute -right-16 -top-20 w-64 h-64 rounded-full bg-brand-500/30 blur-2xl" />
             <div className="absolute right-6 bottom-4 opacity-15 hidden sm:block"><BrandMark size={120} /></div>
@@ -1110,7 +1181,8 @@ function App() {
 
       {appState === 'admin' && isAdmin(user) && (
         <AdminPanel onFeedbackCount={setAdminNew} startTab={adminNew > 0 ? 'feedback' : 'users'} onOpenPaper={(p, owner) => {
-          setSharedView({ type: 'admin', data: p, title: `${p.header?.examName || 'Untitled'} — ${p.header?.className || ''}`, ownerName: owner?.name || p.authorName || 'a teacher' });
+          // Show the paper the way its teacher prints it: with their school name and logo, not the admin's.
+          setSharedView({ type: 'admin', data: p, title: `${p.header?.examName || 'Untitled'} — ${p.header?.className || ''}`, ownerName: owner?.name || p.authorName || 'a teacher', ownerSchool: owner?.schoolSettings || LEGACY_SCHOOL_INFO });
           setPreviewMode('paper'); setAppState('shared'); window.scrollTo(0, 0);
         }} />
       )}
@@ -1125,8 +1197,8 @@ function App() {
               ))}
             </div>
           </div>
-          <PaperPreview mode={previewMode} school={schoolSettings} header={normalizeHeader(sharedView.data?.header)} subjects={normalizeSubjects(sharedView.data?.subjects)} layout={normalizeLayout(sharedView.data?.layout)} />
-          <p className="text-center text-sm text-slate-500 mt-2 px-4">Save it to your papers to edit it and print it with your own school name and logo.</p>
+          <PaperPreview mode={previewMode} school={sharedView.type === 'admin' ? sharedView.ownerSchool : schoolSettings} header={normalizeHeader(sharedView.data?.header)} subjects={normalizeSubjects(sharedView.data?.subjects)} layout={normalizeLayout(sharedView.data?.layout)} />
+          <p className="text-center text-sm text-slate-500 mt-2 px-4">{sharedView.type === 'admin' ? `Shown with ${sharedView.ownerName}’s own school name and logo, as they print it.` : 'Save it to your papers to edit it and print it with your own school name and logo.'}</p>
         </main>
       )}
 
@@ -1144,7 +1216,7 @@ function App() {
           ) : (
             <>
               <div className="print:hidden" style={{ zoom: uiZoom }}>
-                <Editor onDeleted={(what) => showToast(`${what} deleted`, 'ok', { label: 'Undo', run: undo })} onOpenGuide={(section) => setGuide({ section })} header={header} setHeader={setHeader} subjects={subjects} setSubjects={setSubjects} layout={layout} setLayout={setLayout}
+                <Editor school={schoolSettings} onEditSchool={() => setModal('settings')} onDeleted={(what) => showToast(`${what} deleted`, 'ok', { label: 'Undo', run: undo })} onOpenGuide={(section) => setGuide({ section })} header={header} setHeader={setHeader} subjects={subjects} setSubjects={setSubjects} layout={layout} setLayout={setLayout}
                   activeId={activeId} setActiveId={setActiveId}
                   showAnswers={showAnswers} setShowAnswers={(v) => { setShowAnswers(v); store.set('showAnswers', v ? '1' : '0'); }}
                   templates={templates.filter(t => (t.language || 'lsd') === (layout.language || 'lsd'))} onSaveTemplate={saveTemplate} onDeleteTemplate={deleteTemplate}
@@ -1215,7 +1287,7 @@ function App() {
             if (name && name.trim()) { saveTemplate({ kind: 'paper', name: name.trim(), language: layout.language, data: { header, subjects, layout } }); setModal(null); }
           }} />
           <MenuItem icon="Copy" label="Make a copy" onClick={() => duplicatePaper({ header, subjects, layout })} />
-          <MenuItem icon="Printer" label="Print" onClick={() => { setModal(null); if (appState !== 'preview') goTo('preview'); setTimeout(() => window.print(), 600); }} />
+          <MenuItem icon="Printer" label="Print" onClick={() => { logEvent('print', { paperId: currentPaperId, title: paperTitle(header), mode: previewMode }); setModal(null); if (appState !== 'preview') goTo('preview'); setTimeout(() => window.print(), 600); }} />
           {!isNewPaper && (isOwner
             ? <MenuItem icon="Trash2" label="Move to trash" danger onClick={async () => { const p = savedPapers.find(x => x.id === currentPaperId); if (p && await trashPaper(p)) { setModal(null); setAppState('dashboard'); } }} />
             : <MenuItem icon="LogOut" label="Leave this paper" danger onClick={async () => { if (await leaveSharedPaper({ id: currentPaperId })) { setModal(null); setAppState('dashboard'); } }} />)}
@@ -1366,9 +1438,9 @@ function App() {
 
       {modal === 'settings' && (
         <Modal title="School name & logo" onClose={closeSettings} footer={<PrimaryBtn onClick={closeSettings} className="w-full py-3.5 text-lg">Save</PrimaryBtn>}>
-          <p className="text-sm text-slate-500 mb-4">Printed on the cover of your papers. On papers you share or write together, each teacher’s own school name and logo is used.</p>
+          <p className="text-sm text-slate-600 mb-4">This name and logo are printed at the top of every paper you make. Type your own school’s name and choose its logo, then tap Save. They are yours only: colleagues you share or write papers with print their own.</p>
           <label className="block text-sm font-bold text-slate-600 mb-1">School name</label>
-          <input type="text" value={schoolSettings?.nameAr || ''} onChange={(e) => updateSchoolSettings({ ...schoolSettings, nameAr: e.target.value })} className="w-full border border-slate-300 px-3 py-2 rounded-xl mb-5 font-arabic text-2xl focus:border-brand-500 focus:outline-none" dir="auto" />
+          <input type="text" value={schoolSettings?.nameAr || ''} placeholder="Your school's name" onChange={(e) => updateSchoolSettings({ ...schoolSettings, nameAr: e.target.value })} className="w-full border border-slate-300 px-3 py-2 rounded-xl mb-5 font-arabic text-2xl focus:border-brand-500 focus:outline-none" dir="auto" />
           <label className="block text-sm font-bold text-slate-600 mb-1">Logo</label>
           {schoolSettings?.logo && <div className="mb-3 flex justify-center bg-slate-50 border border-slate-200 p-3 rounded-xl"><img src={schoolSettings.logo} alt="Logo" className="h-20 object-contain" /></div>}
           <div className="flex gap-2">

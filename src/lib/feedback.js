@@ -11,6 +11,7 @@ import { db } from '../firebase'
 import { collection, doc, setDoc, getDocs, query, where, limit, updateDoc, deleteDoc, onSnapshot } from 'firebase/firestore'
 import { BRAND, BUILD_TIME } from './brand'
 import { LATEST_VERSION } from './whatsNew'
+import { logEvent } from './activity'
 
 export const FEEDBACK_EMAIL = 'shabbiryshakir@gmail.com';
 
@@ -37,6 +38,7 @@ const withTimeout = (promise, ms) => Promise.race([promise, new Promise((_, reje
 
 // Returns { saved, queued, emailed }. `queued` = kept on the device until the internet returns.
 export async function sendFeedback(user, { kind, message, diag }) {
+  logEvent('feedback_sent', { kind });
   const now = new Date().toISOString();
   const entry = {
     kind, message: message.trim(), status: 'new', createdAt: now,

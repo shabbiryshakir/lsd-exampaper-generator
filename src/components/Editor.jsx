@@ -176,7 +176,7 @@ function StudentFieldsEditor({ fields, onChange }) {
   );
 }
 
-export default function Editor({ header, setHeader, subjects, setSubjects, layout, setLayout, activeId, setActiveId, showAnswers, setShowAnswers, templates, onSaveTemplate, onDeleteTemplate, onMakeDefaultStyle, members = [], myUid, hideJump = false, onOpenGuide, onDeleted = () => {} }) {
+export default function Editor({ header, setHeader, subjects, setSubjects, layout, setLayout, activeId, setActiveId, showAnswers, setShowAnswers, templates, onSaveTemplate, onDeleteTemplate, onMakeDefaultStyle, members = [], myUid, hideJump = false, onOpenGuide, onDeleted = () => {}, school, onEditSchool }) {
   const [openSection, setOpenSection] = useState(null);
   const [moreStyle, setMoreStyle] = useState(false);
   const isShared = members.length > 1;
@@ -264,6 +264,16 @@ export default function Editor({ header, setHeader, subjects, setSubjects, layou
         </Section>
 
         <Section icon="Palette" title="Page style" summary={layoutSummary} open={openSection === 'layout'} onToggle={() => setOpenSection(openSection === 'layout' ? null : 'layout')}>
+          {onEditSchool && (
+            <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-3 mb-3">
+              {school?.logo ? <img src={school.logo} alt="" className="h-10 w-10 object-contain shrink-0" /> : <Icon name="School" size={22} className="text-slate-500 shrink-0" />}
+              <div className="flex-1 min-w-0">
+                <div className="text-xs font-bold text-slate-500">School name &amp; logo on this paper</div>
+                <div className="font-arabic text-lg text-slate-900 truncate" dir="rtl">{school?.nameAr || 'No school name'}</div>
+              </div>
+              <button type="button" onClick={onEditSchool} className="px-3 py-2 rounded-xl border border-brand-300 text-brand-800 text-sm font-bold shrink-0">Change</button>
+            </div>
+          )}
           {isShared && <p className="text-sm text-brand-800 bg-brand-50 rounded-xl px-3 py-2 mb-3 flex gap-2"><Icon name="Users" size={18} className="mt-0.5" />These page settings, and your school name & logo, are just yours. Your colleagues print their own way.</p>}
           <div className="grid grid-cols-3 gap-2">
             {PAGE_PRESETS.map(p => {

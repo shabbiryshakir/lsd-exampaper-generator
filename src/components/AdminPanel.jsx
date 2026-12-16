@@ -3,7 +3,7 @@ import { collection, getDocs } from 'firebase/firestore'
 import { db } from '../firebase'
 import Icon from './Icon'
 import ActivityTab from './ActivityTab'
-import { fromCloud, normalizeHeader } from '../lib/paper'
+import { fromCloud, normalizeHeader, savedSchoolOf, LEGACY_SCHOOL_INFO } from '../lib/paper'
 const SIGNATURE_NAME = 'M Shabbir Shakir'
 import { exportDictionary } from '../lib/dictionary'
 import { loadFeedback, setFeedbackStatus, removeFeedback, FEEDBACK_KINDS, replyEmail, gmailCompose, copyEmail, markReplied, notificationsOn, askForNotifications } from '../lib/feedback'
@@ -63,13 +63,15 @@ export default function AdminPanel({ onOpenPaper, onFeedbackCount, startTab = 'u
     const now = Date.now();
     const byUser = new Map();
     const userFor = (id) => {
-      if (!byUser.has(id)) byUser.set(id, { id, name: '', email: '', papers: [], bytes: 0, last: 0, school: '' });
+      if (!byUser.has(id)) byUser.set(id, { id, name: '', email: '', papers: [], bytes: 0, last: 0, school: '', schoolSettings: null });
       return byUser.get(id);
     };
     data.users.forEach(u => {
       const r = userFor(u.id);
       r.name = u.displayName || u.name || ''; r.email = u.email || ''; r.bytes += u._bytes;
-      r.school = u.schoolSettings?.name || u.schoolSettings?.schoolName || '';
+      // The school is saved as schoolSettings.nameAr (+ logo); teachers who never saved one have none.
+      r.schoolSettings = savedSchoolOf(u);
+      r.school = r.schoolSettings?.nameAr || '';
       r.last = Math.max(r.last, new Date(u.lastSeen || 0).getTime() || 0);
     });
     data.papers.forEach(p => {
@@ -79,10 +81,22 @@ export default function AdminPanel({ onOpenPaper, onFeedbackCount, startTab = 'u
       r.last = Math.max(r.last, new Date(p.lastEdited || 0).getTime() || 0);
     });
     const users = [...byUser.values()].sort((a, b) => b.last - a.last);
+    // Which school name and logo each teacher prints with.
+    const schoolNames = {};
+    let ownSchool = 0, legacy = 0, unset = 0, logos = 0;
+    users.forEach(u => {
+      const s = u.schoolSettings;
+      if (s?.logo) logos++;
+      if (!s || (!s.nameAr.trim() && !s.logo)) { unset++; return; }
+      if (s.nameAr.trim() === LEGACY_SCHOOL_INFO.nameAr) legacy++; else ownSchool++;
+      const k = s.nameAr.trim() || '(logo only)';
+      schoolNames[k] = (schoolNames[k] || 0) + 1;
+    });
     const live = data.papers.filter(p => !p.deletedAt);
     const count = (fn) => Object.entries(live.reduce((m, p) => { const k = fn(p); if (k) m[k] = (m[k] || 0) + 1; return m; }, {})).sort((a, b) => b[1] - a[1]);
     return {
       users, live,
+      schools: { ownSchool, legacy, unset, logos, names: Object.entries(schoolNames).sort((a, b) => b[1] - a[1]) },
       totalBytes: users.reduce((s, u) => s + u.bytes, 0),
       active7: users.filter(u => now - u.last < 7 * dayMs).length,
       new7: live.filter(p => now - new Date(p.createdAt || p.lastEdited || 0).getTime() < 7 * dayMs).length,
@@ -128,7 +142,16 @@ export default function AdminPanel({ onOpenPaper, onFeedbackCount, startTab = 'u
         <Stat label="Storage used" value={fmtSize(view.totalBytes)} hint="Firestore, all data" />
         <Stat label="Shared papers" value={view.shared} hint={`${view.trashed} in trash`} />
       </div>
-      <div className="grid sm:grid-cols-2 gap-3 mb-5">
+      <div className="grid sm:grid-cols-3 gap-3 mb-5">
+        <Box title="School name & logo">
+          <div className="text-sm space-y-0.5 mb-2">
+            <div><b>{view.schools.ownSchool}</b> teachers set their own school</div>
+            <div><b>{view.schools.legacy}</b> saved Panjataniyah</div>
+            <div><b>{view.schools.unset}</b> never set one (they print Panjataniyah)</div>
+            <div><b>{view.schools.logos}</b> added a logo</div>
+          </div>
+          {view.schools.names.slice(0, 6).map(([k, n]) => <Bar key={k} label={k} n={n} max={view.schools.names[0][1]} />)}
+        </Box>
         <Box title="Top classes">{view.classes.map(([k, n]) => <Bar key={k} label={k} n={n} max={view.classes[0][1]} />)}</Box>
         <Box title="Languages">{view.langs.map(([k, n]) => <Bar key={k} label={k === 'lsd' ? 'Lisan ud Dawat' : k === 'en' ? 'English' : k} n={n} max={view.langs[0][1]} />)}</Box>
       </div>
@@ -141,7 +164,7 @@ export default function AdminPanel({ onOpenPaper, onFeedbackCount, startTab = 'u
       </div>
 
       <div className="bg-white rounded-3xl border border-slate-200 p-2 mb-10">
-        {tab === 'activity' && <ActivityTab />}
+        {tab === 'activity' && <ActivityTab papers={data.papers} users={data.users} search={search} />}
         {tab === 'dictionary' && (
           <div className="p-3">
             <p className="text-slate-700 mb-3">All English → LSD spellings: the built-in words plus every fix teachers saved in the converter. <b>JSON</b> is a plain <code>{'{ "english": "lisan" }'}</code> list, the same shape as <code>WORDS</code> in IzanVite’s <code>lib/lisan-draft.ts</code>. <b>CSV</b> opens in Excel / Sheets and shows who added each word.</p>
@@ -189,7 +212,7 @@ export default function AdminPanel({ onOpenPaper, onFeedbackCount, startTab = 'u
             <Icon name="UserRound" className="text-slate-400" />
             <div className="flex-1 min-w-0">
               <div className="font-bold text-slate-900 truncate">{u.name || 'Unknown teacher'}</div>
-              <div className="text-xs text-slate-500 truncate">{[u.email, u.school].filter(Boolean).join(' · ') || u.id}</div>
+              <div className="text-xs text-slate-500 truncate" dir="auto">{[u.email, u.school || (u.schoolSettings?.logo ? 'logo only' : 'no school set (prints Panjataniyah)'), u.schoolSettings?.logo && u.school ? 'logo' : ''].filter(Boolean).join(' · ') || u.id}</div>
             </div>
             <div className="text-end text-xs text-slate-500 shrink-0">
               <div className="font-bold text-slate-800 text-sm">{u.papers.filter(p => !p.deletedAt).length} papers</div>
