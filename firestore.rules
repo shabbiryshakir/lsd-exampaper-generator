@@ -64,12 +64,19 @@ service cloud.firestore {
       allow read, update, delete: if isAdmin();
     }
 
-    // Shared English → Lisan dictionary: every teacher reads it and can add or correct a word; the admin can delete.
+    // Shared English → Lisan dictionary: every teacher reads it and can add a new word. Only the teacher who added
+    // a word, or the admin, can change it; the admin can delete. Keep in step with canChangeWord in src/lib/dictionary.js.
     match /lisanWords/{en} {
       allow read: if signedIn();
-      allow create, update: if signedIn()
+      allow create: if signedIn()
         && request.resource.data.en == en
         && en.matches('^[a-z&]{1,40}$')
+        && request.resource.data.lisan is string
+        && request.resource.data.lisan.size() > 0 && request.resource.data.lisan.size() <= 60
+        && request.resource.data.by == me();
+      allow update: if signedIn()
+        && (resource.data.get('by', null) == me() || isAdmin())
+        && request.resource.data.en == en
         && request.resource.data.lisan is string
         && request.resource.data.lisan.size() > 0 && request.resource.data.lisan.size() <= 60
         && request.resource.data.by == me();
