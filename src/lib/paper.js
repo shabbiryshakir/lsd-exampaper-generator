@@ -153,6 +153,40 @@ export const questionLabel = (index, style, language = 'lsd') => {
 };
 export const optionLetter = (index, language = 'lsd') => (language === 'en' ? `(${String.fromCharCode(97 + index)})` : `(${ABJAD_LABELS[index] || index + 1})`);
 
+// Match the Columns: the order column B is printed in. order[row] = the pair whose answer sits on that row.
+// No answer sits on its own pair's row, and (with 4 or more pairs) the answers are not simply moved along by
+// the same number of rows, so students can't find a pattern. The order comes from the question's id and the
+// number of pairs, so it stays the same while the teacher types, on every print and in the answer key.
+const seededRandom = (seed) => {
+  let h = 2166136261;
+  for (const ch of String(seed)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  return () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
+};
+const isShift = (order) => order.every((x, i) => (x - i + order.length) % order.length === (order[0] + order.length) % order.length);
+export const matchOrder = (count, seed = '') => {
+  const n = Math.max(0, count | 0);
+  const plain = Array.from({ length: n }, (_, i) => i);
+  if (n < 2) return plain;
+  const rnd = seededRandom(`${seed}:${n}`);
+  for (let tries = 0; tries < 200; tries++) {
+    const o = [...plain];
+    for (let i = n - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; }
+    if (o.some((x, i) => x === i)) continue;      // an answer next to its own pair
+    if (n >= 4 && isShift(o)) continue;           // every answer moved by the same number of rows
+    return o;
+  }
+  return plain.map((i) => (i + Math.floor(n / 2)) % n); // never reached in practice
+};
+// The letter printed beside each answer in column B, for the student to write in the box.
+export const matchLetter = (row, language = 'lsd') => optionLetter(row, language);
+// For each pair (in the order the teacher typed them), the row its answer is printed on in column B.
+export const matchAnswerRows = (count, seed = '') => {
+  const order = matchOrder(count, seed);
+  const rows = [];
+  order.forEach((pair, row) => { rows[pair] = row; });
+  return rows;
+};
+
 // ---------------------------------------------------------------------------
 // Question types. `icon` is a lucide icon name (see components/Icon.jsx).
 // ---------------------------------------------------------------------------

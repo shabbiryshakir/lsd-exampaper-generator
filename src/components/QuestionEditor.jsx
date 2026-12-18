@@ -338,7 +338,7 @@ export default function QuestionEditor({ q, onChange, layout }) {
 
         {q.type === 'match' && (
           <>
-            <Hint>Type the correct pairs. The second column is jumbled automatically on the paper.</Hint>
+            <Hint>Type the correct pairs. The second column is jumbled on the paper and lettered, so students write the letter in the box.</Hint>
             <div className="space-y-2" dir={UI.dir}>
               {(q.pairs || []).map((p, i) => (
                 <div key={i} className="flex gap-2 items-center bg-white p-2 border border-slate-200 rounded-xl">
