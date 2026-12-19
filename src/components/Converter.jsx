@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import Icon from './Icon'
 import { draftWord } from '../lib/lisanDraft'
 import { teachWord } from '../lib/dictionary'
+import { isAdmin } from './AdminPanel'
 import { logEvent } from '../lib/activity'
 
 const SOURCE = {
@@ -39,10 +40,12 @@ export default function Converter({ user, onToast }) {
     setFixes((f) => ({ ...f, [editing.key]: value }));
     if (forEveryone) {
       setSaving(true);
-      const cloud = await teachWord(user, editing.key, value);
+      const { saved, byName } = await teachWord(user, editing.key, value, { admin: isAdmin(user) });
       setSaving(false);
       setVersion((v) => v + 1);
-      onToast(cloud ? `“${editing.key}” saved for every teacher — shukran!` : `“${editing.key}” saved on this device`);
+      onToast(saved === 'cloud' ? `“${editing.key}” saved for every teacher — shukran!`
+        : saved === 'taken' ? `“${editing.key}” saved on this device. ${byName || 'Another teacher'} added this word, so only they or the admin can change it for everyone.`
+        : `“${editing.key}” saved on this device`);
     }
     setEditing(null);
   };
@@ -50,7 +53,7 @@ export default function Converter({ user, onToast }) {
   return (
     <main className="max-w-3xl mx-auto px-4 pt-5 pb-28">
       <h1 className="text-2xl font-extrabold text-slate-900">English → LSD converter</h1>
-      <p className="text-slate-600 mt-1 mb-4">Type in English letters. The Lisan script appears below. Tap any word that is spelled wrong to fix it — the fix is saved for every teacher, so the app keeps getting better.</p>
+      <p className="text-slate-600 mt-1 mb-4">Type in English letters. The Lisan script appears below. Tap any word that is spelled wrong to fix it. A new word you teach is saved for every teacher, so the app keeps getting better. A word another teacher added can only be changed by them or the admin; your fix is kept on your device.</p>
 
       <label className="block text-sm font-bold text-slate-500 mb-1" htmlFor="conv-en">1. Type in English letters</label>
       <textarea id="conv-en" value={english} onChange={(e) => setEnglish(e.target.value)} rows={3} dir="ltr" autoFocus

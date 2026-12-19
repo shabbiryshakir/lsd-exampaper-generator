@@ -1,7 +1,7 @@
 import { useLayoutEffect, useEffect, useRef, useState, forwardRef } from 'react'
 import { rich, richPieces } from './QuranText'
 import { useQuran, blankedWords, hasQuranBlanks } from '../lib/quran'
-import { subjectTotal, grandTotal, subLabel, questionLabel, parseMarks, questionMarks, splitBlankText, answerParts, ANSWER_SEP, questionNumbers, langOf, optionLetter, hasAnswers, expectsAnswer, tableColCount, tableColWidths, tableRowHeights, TABLE_LINE_EM } from '../lib/paper'
+import { subjectTotal, grandTotal, subLabel, questionLabel, parseMarks, questionMarks, splitBlankText, answerParts, ANSWER_SEP, questionNumbers, langOf, optionLetter, matchOrder, matchLetter, matchAnswerRows, hasAnswers, expectsAnswer, tableColCount, tableColWidths, tableRowHeights, TABLE_LINE_EM } from '../lib/paper'
 
 // Small safety margin (px) left empty at the bottom of each page.
 const PAGE_SAFETY = 4;
@@ -160,8 +160,9 @@ export function buildBlocks(subjects, layout) {
       else if (q.type === 'match') {
         const pairs = q.pairs || [];
         const n = pairs.length;
+        const order = matchOrder(n, q.id);
         pairs.forEach((pair, i) => {
-          const jumbled = n > 1 ? pairs[(i + 1) % n] : pair;
+          const jumbled = pairs[order[i]];
           out.push({
             key: `${k}-p${i}`, subject, keepWithNext: i === 0 && n > 1,
             node: (
@@ -169,7 +170,7 @@ export function buildBlocks(subjects, layout) {
                 <div className={`grid grid-cols-[5fr_2fr_5fr] border-x border-b border-black ${i === 0 ? 'border-t' : ''}`}>
                   <div className="px-3 py-1 border-e border-black"><span className="font-bold me-2">{L.num(i + 1)}.</span>{R(pair.right)}</div>
                   <div className="py-1 border-e border-black text-center text-gray-400 font-sans">[&nbsp;&nbsp;&nbsp;&nbsp;]</div>
-                  <div className="px-3 py-1">{R(jumbled?.left)}</div>
+                  <div className="px-3 py-1"><span className="font-bold me-2">{matchLetter(i, lang)}</span>{R(jumbled?.left)}</div>
                 </div>
                 {i === n - 1 && <div className="h-3" />}
               </div>
@@ -371,7 +372,10 @@ export function buildKeyBlocks(subjects, layout) {
         const fromAyah = hasQuranBlanks(b.text);
         if (a || fromAyah) line(`${k}-${b.id}`, T, subLabel(i, 'numeric', lang), (withQuestions || fromAyah) && (b.text || '').includes('*') || fromAyah ? filled(b.text, a) : ans(a));
       });
-      if (q.type === 'match') (q.pairs || []).forEach((p, i) => line(`${k}-${i}`, T, `${L.num(i + 1)}.`, <>{R(p.right)}<span className="mx-3 font-sans">⟷</span>{ans(p.left)}</>));
+      if (q.type === 'match') {
+        const rows = matchAnswerRows((q.pairs || []).length, q.id);
+        (q.pairs || []).forEach((p, i) => line(`${k}-${i}`, T, `${L.num(i + 1)}.`, <>{R(p.right)}<span className="mx-3 font-sans">⟷</span>{ans(<><span className="me-1">{matchLetter(rows[i], lang)}</span>{R(p.left)}</>)}</>));
+      }
       if (q.type === 'mcq') (q.items || []).forEach((it, i) => it.answer != null && line(`${k}-${it.id}`, T, subLabel(i, layout.subNumbering, lang), ans(`${optionLetter(it.answer, lang)} ${(it.options || [])[it.answer] || ''}`), withQuestions && (it.text || '').trim() ? R(it.text) : null));
       if (q.type === 'trueFalse') (q.items || []).forEach((it, i) => it.answer != null && line(`${k}-${it.id}`, T, subLabel(i, 'numeric', lang), ans(it.answer ? `✓ ${L.t.true}` : `✗ ${L.t.false}`), withQuestions && (it.text || '').trim() ? R(it.text) : null));
       if (q.type === 'whoSaid') (q.items || []).forEach((it, i) => String(it.answer || '').trim() && line(`${k}-${it.id}`, T, subLabel(i, 'numeric', lang), ans(it.answer), withQuestions && (it.text || '').trim() ? (lang === 'en' ? <>“{R(it.text)}”</> : <>« {R(it.text)} »</>) : null));

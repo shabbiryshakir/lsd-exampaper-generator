@@ -39,7 +39,7 @@ const TYPE_USE = {
   quran: 'Recitation, “complete the ayah”, translation or tafseer questions on chosen ayat.',
   subjective: 'Normal questions with answer lines: “Explain…”, “Write about…”.',
   fillBlanks: 'Sentences with a gap. Add * where the blank goes; answers become the word bank.',
-  match: 'Two columns. Type the right pairs; the second column is jumbled for you.',
+  match: 'Two columns. Type the right pairs; the second column is jumbled and lettered for you.',
   mcq: 'Several questions, each with options to tick. Mark the right one for the key.',
   trueFalse: 'Statements to mark true or false, with a box or ( True / False ).',
   whoSaid: 'A quotation: who said it, and to whom.',

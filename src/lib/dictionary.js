@@ -1,11 +1,12 @@
 // The shared English → Lisan dictionary that grows as teachers correct spellings.
 //
 // Firestore `lisanWords/{englishWord}` = { en, lisan, by, byName, updatedAt }. Every signed-in teacher reads
-// it and can add or correct a word (see firestore.rules); the admin can delete. A copy is kept on this device
+// it and can add a new word. Only the teacher who added a word, or the admin, can change it for everyone; the
+// admin can delete (see firestore.rules). Anyone else's correction is kept on their own device. A copy is kept on this device
 // so the converter and the editor work offline, and so a teacher's own corrections work even before they reach
 // the cloud.
 import { db } from '../firebase'
-import { collection, doc, getDocs, setDoc, deleteDoc } from 'firebase/firestore'
+import { collection, doc, getDoc, getDocs, setDoc, deleteDoc } from 'firebase/firestore'
 import { setLearnedWords } from './lisanDraft'
 import { logEvent } from './activity'
 
@@ -36,18 +37,29 @@ export async function loadDictionary() {
   return Object.keys({ ...shared, ...mine }).length;
 }
 
-/** Saves a corrected spelling for everyone. Always works on this device; returns true if it reached the cloud. */
-export async function teachWord(user, english, lisan) {
+/** Who may change a word for everyone: anyone for a new word; for an existing one, the teacher who added it
+ *  or the admin. Keep in step with the lisanWords rules in firestore.rules. */
+export const canChangeWord = (existing, uid, admin = false) => !existing || admin || (!!uid && existing.by === uid);
+
+/** Saves a corrected spelling for everyone. Always works on this device. Returns
+ *  { saved: 'cloud' } when every teacher gets it, { saved: 'device' } when it is kept here only (offline or
+ *  signed out), or { saved: 'taken', byName } when another teacher added the word, so only they or the admin
+ *  can change it for everyone. */
+export async function teachWord(user, english, lisan, { admin = false } = {}) {
   const en = cleanKey(english), li = String(lisan ?? '').trim();
-  if (!en || !li) return false;
+  if (!en || !li) return { saved: 'none' };
   mine[en] = li; write(MINE, mine); apply();
-  if (!user) return false;
+  if (!user) return { saved: 'device' };
   try {
-    await setDoc(doc(db, 'lisanWords', en), { en, lisan: li, by: user.uid, byName: user.displayName || '', updatedAt: new Date().toISOString() });
+    const ref = doc(db, 'lisanWords', en);
+    const existing = (await getDoc(ref)).data();
+    if (existing?.lisan === li) { shared[en] = li; write(KEY, shared); return { saved: 'cloud' }; }
+    if (!canChangeWord(existing, user.uid, admin)) return { saved: 'taken', byName: existing.byName || '' };
+    await setDoc(ref, { en, lisan: li, by: user.uid, byName: user.displayName || '', updatedAt: new Date().toISOString() });
     shared[en] = li; write(KEY, shared);
     logEvent('word_added', { en, lisan: li });
-    return true;
-  } catch (e) { console.warn('Word kept on this device only', e?.code || e); return false; }
+    return { saved: 'cloud' };
+  } catch (e) { console.warn('Word kept on this device only', e?.code || e); return { saved: e?.code === 'permission-denied' ? 'taken' : 'device', byName: '' }; }
 }
 
 export const listDictionary = async () => {
