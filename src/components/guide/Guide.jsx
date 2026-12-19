@@ -73,7 +73,7 @@ const SECTIONS = [
     ),
   },
   {
-    id: 'layout', icon: 'Palette', title: 'Page style, cover page & printing', keywords: 'cover border footer text size student boxes print a4 pdf black white',
+    id: 'layout', icon: 'Palette', title: 'Page style, cover page & printing', keywords: 'cover border footer text size student boxes print a4 pdf word docx microsoft edit black white',
     render: () => (
       <>
         <P>Open a paper and tap <b>Page style</b>. The three big buttons set everything at once.</P>
@@ -89,6 +89,7 @@ const SECTIONS = [
         <ul className="list-disc ps-5 text-slate-700 space-y-1.5 mb-4 leading-relaxed">
           <li><b>PDF</b> makes an A4 file that looks the same on every phone and computer. Best for sharing with the printing office.</li>
           <li><b>Print</b> uses your device’s printer dialog. Choose <b>A4</b>, margins <b>None</b>, scale <b>100%</b>.</li>
+          <li><b>Word</b> (⋮ → <b>Download as a Word file</b>, or the <b>Word</b> button on a computer) gives a .docx with the same questions, numbers, marks, tables, pictures and ayat, ready to change anything in Microsoft Word. In the Answer key, it downloads the answer key. Word sets its own page breaks, so a page can end at a different line.</li>
           <li>Printing in black and white? Switch off <b>Tajweed colours</b> (Page style → Quran text) for the cleanest result.</li>
           <li>On a shared paper your page style is <b>yours alone</b>; colleagues print their own way.</li>
         </ul>
@@ -312,6 +313,7 @@ const SECTIONS = [
       <>
         <Faq q="My work disappeared!">It didn’t: papers save on your device and in the cloud. Check the home screen and <b>Trash</b>; open <b>⋮ → Version history</b> inside the paper.</Faq>
         <Faq q="The PDF has a blank page at the end">Reduce the last page’s content slightly or switch <b>Text size</b> to Small; pages are measured, so this is rare.</Faq>
+        <Faq q="Lisan letters look wrong in the Word file">Word on a computer uses the fonts inside the file. Word on a phone and Google Docs may not: install the Kanz al Marjaan font (Menu → Help & about) on that device, or open the file on a computer.</Faq>
         <Faq q="Can I use two languages in one paper?">The paper’s language sets the layout direction. English and Arabic text can still be mixed inside a line, and Quran ayat are always written right to left.</Faq>
         <Faq q="Sign-in does not finish on my phone">Allow pop-ups for the site, or install the app to the home screen and sign in there. Still stuck? Send feedback from a different device.</Faq>
         <Faq q="Can colleagues see my school logo?">No. School name, logo and print style are personal to each teacher, even on a shared paper.</Faq>
