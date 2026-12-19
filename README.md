@@ -1,7 +1,8 @@
 # Qalam — exam papers, beautifully made
 
 Create exam papers and answer keys in Lisan ud Dawat (right to left) and English, work on them
-together with colleagues, and print perfect A4 PDFs — on a phone or a computer, online or offline.
+together with colleagues, and print perfect A4 PDFs or download editable Word files — on a phone or a computer,
+online or offline.
 
 ## Run it
 
@@ -30,6 +31,17 @@ Collections:
 
 When several teachers edit one paper, saves are merged question by question
 (`src/lib/merge.js`), so colleagues working on different subjects never overwrite each other.
+
+## Word export
+
+⋮ → *Download as a Word file* (or the *Word* button on a computer) makes a `.docx` of the paper or, in the
+answer key, of the answer key. It is built in the browser by `src/lib/docx.js` with the
+[docx](https://www.npmjs.com/package/docx) library (loaded only when used), from the same data and helpers the
+preview uses: numbering, marks, Match the Columns order, table sizes, pictures, Quran text with tajweed colours,
+page style, border, header and footer. Lisan text is right to left, and the fonts the paper uses are embedded in
+the file (Kanz al Marjaan, the Quran fonts, and Noto Serif for English, made with `scripts/woff-to-ttf.mjs`).
+Word lays out its own pages, so page breaks can fall at other lines than in the preview. Word on a phone and
+Google Docs may ignore embedded fonts; Help & about links the Kanz al Marjaan font to install there.
 
 ## Quran ayat
 

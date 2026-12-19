@@ -4,6 +4,22 @@
 // Teachers see a dot on the menu until they open it. `guide` is the Guide section a highlight links to.
 export const WHATS_NEW = [
   {
+    version: '1.6',
+    date: 'December 2026',
+    title: 'Your paper in Word',
+    intro: 'Download any paper or answer key as a Word file and change whatever you like in Microsoft Word.',
+    highlights: [
+      { icon: 'FileDown', title: 'Download as a Word file', text: 'Tap ⋮ → Download as a Word file (on a computer, the Word button next to PDF). You get the same questions, numbers, marks, tables, pictures and Quran ayat as in the preview, with the Lisan font inside the file. In the Answer key, it downloads the answer key.', guide: 'layout' },
+      { icon: 'ArrowRightLeft', title: 'Fairer Match the Columns', text: 'Column B is now properly jumbled, so students cannot guess the pattern, and each answer has a letter to write in the box. The answer key gives the letter too.', guide: 'types' },
+    ],
+    items: [
+      'Download a paper or its answer key as a Word (.docx) file, to edit in Microsoft Word',
+      'Match the Columns: column B is properly jumbled and has letters; the answer key shows the letter',
+      'Working together: when two teachers change the same question at the same time, both changes are kept',
+      'English to LSD dictionary: a saved spelling can only be changed by the teacher who added it',
+    ],
+  },
+  {
     version: '1.5',
     date: 'December 2026',
     title: 'Tables sized to fit',

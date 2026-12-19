@@ -1,7 +1,7 @@
 {
   "name": "paper-maker",
   "private": true,
-  "version": "1.5.0",
+  "version": "1.6.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -15,6 +15,7 @@
     "@fontsource-variable/plus-jakarta-sans": "^5.3.0",
     "@fontsource/noto-serif": "^5.3.0",
     "@google/generative-ai": "^0.2.1",
+    "docx": "^9.18.0",
     "firebase": "^10.8.1",
     "html-to-image": "^1.11.13",
     "idb-keyval": "^6.3.0",

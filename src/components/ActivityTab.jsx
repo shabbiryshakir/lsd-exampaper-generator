@@ -19,7 +19,7 @@ const LABEL = {
   converter_copy: 'Copied from the converter', word_added: 'Added a word to the dictionary',
   paper_created: 'Made a new paper', paper_edited: 'Worked on a paper', paper_last_edit: 'Last edit to a paper',
   paper_copied: 'Copied a paper', paper_trashed: 'Moved a paper to the trash', paper_restored: 'Restored a paper', paper_deleted: 'Deleted a paper for good',
-  pdf_download: 'Downloaded a PDF', print: 'Printed', paper_shared: 'Shared a copy of a paper', template_shared: 'Shared a template',
+  pdf_download: 'Downloaded a PDF', word_download: 'Downloaded a Word file', print: 'Printed', paper_shared: 'Shared a copy of a paper', template_shared: 'Shared a template',
   template_saved: 'Saved a template', invite_created: 'Invited colleagues to a paper', paper_joined: 'Joined a paper', paper_left: 'Left a paper',
   shared_paper_opened: 'Opened a shared paper', school_saved: 'Saved their school name & logo', feedback_sent: 'Sent feedback',
 };
@@ -36,7 +36,7 @@ const detail = (e) => {
   if (e.type === 'word_added') return `: ${d.en} → ${d.lisan}`;
   if (e.type === 'school_saved') return d.name ? `: ${d.name}${d.logo ? ' (with logo)' : ''}` : d.logo ? ': logo only' : '';
   if (e.type === 'feedback_sent') return d.kind ? ` (${d.kind})` : '';
-  if (d.title) return `: ${d.title}${e.type === 'pdf_download' && d.mode === 'key' ? ' (answer key)' : ''}`;
+  if (d.title) return `: ${d.title}${(e.type === 'pdf_download' || e.type === 'word_download') && d.mode === 'key' ? ' (answer key)' : ''}`;
   return '';
 };
 

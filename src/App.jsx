@@ -158,6 +158,7 @@ function App() {
   const [papersLoading, setPapersLoading] = useState(true);
   const [syncState, setSyncState] = useState('idle'); // idle | saving | saved | offline | error
   const [pdfProgress, setPdfProgress] = useState(null);
+  const [wordBusy, setWordBusy] = useState(false);
   const [currentPaperId, setCurrentPaperId] = useState(null);
   const [isNewPaper, setIsNewPaper] = useState(false);
   const [paperMeta, setPaperMeta] = useState({ ownerId: null, members: [], memberInfo: {}, inviteCode: null, shareCodes: {} });
@@ -711,19 +712,41 @@ function App() {
     else if (mode && mode !== previewMode) window.scrollTo(0, 0);
   };
 
+  // Download name for the paper or its answer key. Browsers refuse right-to-left characters in download names,
+  // so LSD papers get an English name.
+  const downloadName = (mode, ext) => {
+    const suffix = mode === 'key' ? ` - ${langOf(layout).t.answerKey}` : '';
+    const rtl = /[֐-ࣿ]/;
+    const named = `${header.className} - ${header.examName} ${header.hijriYear}`;
+    const base = rtl.test(named) ? `${mode === 'key' ? 'Answer Key' : 'Paper'} - ${header.hijriYear} - ${header.paperNumber || ''} - ${new Date().toISOString().slice(0, 10)}` : `${named}${suffix}`;
+    return `${base.replace(/\s+-\s+-/g, ' -')}.${ext}`;
+  };
+
   const handleDownloadPdf = async () => {
     if (appState !== 'preview' && !split) { goTo('preview'); showToast('Here are your pages — tap PDF again to download'); return; }
     if (!pagesRef.current) return;
-    const suffix = previewMode === 'key' ? ` - ${langOf(layout).t.answerKey}` : '';
     try {
-      // Browsers refuse right-to-left characters in download names, so LSD papers get an English name.
-      const rtl = /[֐-ࣿ]/;
-      const named = `${header.className} - ${header.examName} ${header.hijriYear}`;
-      const base = rtl.test(named) ? `${previewMode === 'key' ? 'Answer Key' : 'Paper'} - ${header.hijriYear} - ${header.paperNumber || ''} - ${new Date().toISOString().slice(0, 10)}` : `${named}${suffix}`;
-      await downloadPdf(pagesRef.current, `${base.replace(/\s+-\s+-/g, ' -')}.pdf`, (i, n) => setPdfProgress(`${i}/${n}`));
+      await downloadPdf(pagesRef.current, downloadName(previewMode, 'pdf'), (i, n) => setPdfProgress(`${i}/${n}`));
       logEvent('pdf_download', { paperId: currentPaperId, title: paperTitle(header), mode: previewMode });
     } catch (error) { console.error(error); alert('Could not create the PDF. Please try "Print" instead.'); }
     setPdfProgress(null);
+  };
+
+  // Word file of what the teacher is looking at: the answer key when it is on screen, otherwise the paper.
+  // Made in the browser (works offline); the Word code is only loaded the first time it is used.
+  const wordMode = (appState === 'preview' || split) && previewMode === 'key' ? 'key' : 'paper';
+  const handleDownloadWord = async () => {
+    if (wordBusy) return;
+    setModal(null);
+    setWordBusy(true);
+    try {
+      const { downloadDocx, keyIsEmpty } = await import('./lib/docx');
+      if (wordMode === 'key' && keyIsEmpty(subjects, layout)) { alert('The answer key is empty. Fill in the yellow Answer boxes in the editor first.'); return; }
+      await downloadDocx({ header, subjects, school: schoolSettings, layout, mode: wordMode }, downloadName(wordMode, 'docx'));
+      logEvent('word_download', { paperId: currentPaperId, title: paperTitle(header), mode: wordMode });
+      showToast(wordMode === 'key' ? 'Answer key downloaded as a Word file' : 'Paper downloaded as a Word file');
+    } catch (error) { console.error(error); alert('Could not make the Word file. Please try again; if it keeps failing, use PDF instead.'); }
+    finally { setWordBusy(false); }
   };
 
   const handleInstall = async () => {
@@ -972,6 +995,7 @@ function App() {
                   })}
                 </div>
                 <SecondaryBtn onClick={() => setModal('share')} className="px-3.5 py-2.5 text-sm rounded-xl"><Icon name="Share2" size={16} /><span className="hidden lg:inline">Share</span></SecondaryBtn>
+                <SecondaryBtn onClick={handleDownloadWord} disabled={wordBusy} title={wordMode === 'key' ? 'Download the answer key as a Word file' : 'Download the paper as a Word file, to edit in Word'} className="px-3.5 py-2.5 text-sm rounded-xl"><Icon name={wordBusy ? 'Loader2' : 'FileDown'} size={16} /><span className="hidden lg:inline">Word</span></SecondaryBtn>
                 <PrimaryBtn onClick={handleDownloadPdf} disabled={!!pdfProgress} className="px-4 py-2.5 text-sm rounded-xl"><Icon name={pdfProgress ? 'Loader2' : 'Download'} size={16} />{pdfProgress ? `PDF ${pdfProgress}` : 'PDF'}</PrimaryBtn>
               </div>
               <IconButton icon="MoreVertical" label="Paper options" onClick={() => setModal('paperMenu')} />
@@ -1287,6 +1311,7 @@ function App() {
             if (name && name.trim()) { saveTemplate({ kind: 'paper', name: name.trim(), language: layout.language, data: { header, subjects, layout } }); setModal(null); }
           }} />
           <MenuItem icon="Copy" label="Make a copy" onClick={() => duplicatePaper({ header, subjects, layout })} />
+          <MenuItem icon={wordBusy ? 'Loader2' : 'FileDown'} label={wordMode === 'key' ? 'Answer key as a Word file' : 'Download as a Word file'} hint="A .docx to change anything in Microsoft Word" onClick={handleDownloadWord} />
           <MenuItem icon="Printer" label="Print" onClick={() => { logEvent('print', { paperId: currentPaperId, title: paperTitle(header), mode: previewMode }); setModal(null); if (appState !== 'preview') goTo('preview'); setTimeout(() => window.print(), 600); }} />
           {!isNewPaper && (isOwner
             ? <MenuItem icon="Trash2" label="Move to trash" danger onClick={async () => { const p = savedPapers.find(x => x.id === currentPaperId); if (p && await trashPaper(p)) { setModal(null); setAppState('dashboard'); } }} />
@@ -1536,8 +1561,9 @@ function App() {
             <li><b>Share</b>: send a copy with a code, or invite colleagues to write the paper together.</li>
             <li>Made a mistake? Tap <b>Undo</b>, or ⋮ → <b>Version history</b>.</li>
           </ul>
+          <p className="text-sm text-slate-600 mb-4"><b>Word files</b> carry the Lisan and Quran fonts inside them, so Word on a computer shows them as they are. Word on a phone and Google Docs may not: install the <a href={`${import.meta.env.BASE_URL}fonts/KanzAlMarjaan.ttf`} download="KanzAlMarjaan.ttf" className="font-bold text-brand-700 underline">Kanz al Marjaan font</a> there.</p>
           <p className="text-sm text-slate-600 mb-4">Prefer the earlier look? <a href={CLASSIC_URL} className="font-bold text-brand-700 underline">Open the classic version</a>. Your papers are the same in both.</p>
-          <p className="text-[11px] leading-relaxed text-slate-400 mb-3">Quran text and tajweed rules: Quran.com data via react-native-quran-tajweed (MIT). Surah names: quran.ws (CC BY 4.0). Fonts: KFGQPC Uthmanic Hafs (King Fahd Glorious Quran Printing Complex) and Scheherazade New (SIL Open Font License).</p>
+          <p className="text-[11px] leading-relaxed text-slate-400 mb-3">Quran text and tajweed rules: Quran.com data via react-native-quran-tajweed (MIT). Surah names: quran.ws (CC BY 4.0). Fonts: KFGQPC Uthmanic Hafs (King Fahd Glorious Quran Printing Complex), Scheherazade New and Noto Serif (SIL Open Font License).</p>
           <div className="text-xs text-slate-400 border-t border-slate-100 pt-3 text-center">Made with care by <a href="https://shabbiryshakir.github.io" target="_blank" rel="noreferrer" className="underline">S. Shakir</a> · {BRAND.name} v{LATEST_VERSION} beta{BUILD_TIME ? ` · built ${new Date(BUILD_TIME).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}</div>
         </Modal>
       )}
